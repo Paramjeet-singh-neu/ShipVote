@@ -10,6 +10,9 @@ import {
 import {
   loadStore,
   saveStore,
+  applyUserRating,
+  getCohortAvgDisplay,
+  parseAiJson,
   getTheme,
   getCurrentWeekData,
   getSubmissionsList,
@@ -311,7 +314,7 @@ function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarCl
   const [tipLoading, setTipLoading] = useState(false);
   const hasSubmitted = submittedIds.has(activeUserId);
   const filtered = subs.filter((s) => !search || s.title.toLowerCase().includes(search.toLowerCase()) || s.name.toLowerCase().includes(search.toLowerCase()));
-  const avgAll = subs.length ? subs.reduce((a, s) => a + (s.avgRating || 0), 0) / subs.filter((s) => s.avgRating > 0).length || 0 : 0;
+  const avgLabel = getCohortAvgDisplay(store.phase, subs);
 
   useEffect(() => {
     if (store.phase !== 'submit' || store.aiTips?.[store.currentWeek]) return;
@@ -323,11 +326,7 @@ function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarCl
     callClaude(prompt, 200)
       .then((text) => {
         setTip(text);
-        setStore((prev) => {
-          const next = { ...prev, aiTips: { ...prev.aiTips, [prev.currentWeek]: text } };
-          saveStore(next);
-          return next;
-        });
+        setStore((prev) => ({ ...prev, aiTips: { ...prev.aiTips, [prev.currentWeek]: text } }));
       })
       .catch(() => setTip('Ship something great — your cohort is counting on you!'))
       .finally(() => setTipLoading(false));
@@ -342,7 +341,7 @@ function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarCl
     try {
       const prompt = `Summarise this cohort project submission. Week theme: ${theme.theme}. Return ONLY valid JSON, no markdown fences, no extra text. Title: ${form.title} Description: ${form.desc} Links: ${form.github || 'none'} JSON: {tldr: one punchy sentence max 15 words, tags: [tag1, tag2, tag3], impact: who benefits or what changes max 10 words, type: one of prototype/writeup/design/research/update/PR}`;
       const raw = await callClaude(prompt, 500);
-      ai = JSON.parse(raw.replace(/```json?|```/g, '').trim());
+      ai = parseAiJson(raw);
     } catch { /* fallback */ }
     const id = `sub-${activeUserId}-${Date.now()}`;
     const submission = {
@@ -365,9 +364,7 @@ function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarCl
     };
     setStore((prev) => {
       const wk = { ...prev.weeks[prev.currentWeek], submissions: { ...prev.weeks[prev.currentWeek].submissions, [id]: submission } };
-      const next = { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
-      saveStore(next);
-      return next;
+      return { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
     });
     setForm({ title: '', desc: '', pr_url: '', live_url: '', github: '' });
     setSubmitting(false);
@@ -385,8 +382,8 @@ function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarCl
           {week.winner && <Tag bg="#FAEEDA" color="#633806">🏆 Winner</Tag>}
         </div>
         <div style={{ display: 'flex', gap: 12, marginTop: 16, flexWrap: 'wrap' }}>
-          <Countdown deadline={store.submitDeadline} label="Submit deadline" onZero={onOpenVoting} />
-          <Countdown deadline={store.voteDeadline} label="Voting deadline" onZero={onCloseVoting} />
+          <Countdown deadline={store.submitDeadline} label="Submit deadline" onZero={onOpenVoting} enabled={store.phase === 'submit'} />
+          <Countdown deadline={store.voteDeadline} label="Voting deadline" onZero={onCloseVoting} enabled={store.phase === 'voting'} />
         </div>
         <div style={{ marginTop: 14, fontSize: 13, fontStyle: 'italic', minHeight: 20 }}>
           {tipLoading ? 'Loading tip…' : tip || 'Keep building — you\'ve got this!'}
@@ -394,9 +391,9 @@ function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarCl
       </div>
 
       <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
-        <Tag bg="#EEEDFE" color="#3C3489">{submittedIds.size} docked</Tag>
-        <Tag bg="#EEEDFE" color="#3C3489">{pending.length} still building</Tag>
-        <Tag bg="#EAF3DE" color="#27500A">Avg {avgAll ? avgAll.toFixed(1) : '—'}</Tag>
+        <Tag bg="#EAF3DE" color="#27500A">{submittedIds.size} docked</Tag>
+        <Tag bg="#FAEEDA" color="#633806">{pending.length} still building</Tag>
+        <Tag bg="#EEEDFE" color="#3C3489">Avg {avgLabel}</Tag>
       </div>
 
       {store.phase === 'submit' && !hasSubmitted && (
@@ -467,24 +464,26 @@ function FeedbackView({ store, setStore, activeUserId, search, profiles, onAvata
     const member = getMember(activeUserId);
     setStore((prev) => {
       const wk = { ...prev.weeks[prev.currentWeek] };
-      const sub = { ...wk.submissions[subId] };
-      sub.ratings = [...(sub.ratings || []), { userId: activeUserId, rating }];
-      sub.comments = [...(sub.comments || []), { from: member.name, initials: member.initials, hue: member.hue, fg: member.fg, text: text || '', rating, ts: Date.now() }];
-      sub.avgRating = avgRating(sub);
-      sub.votes = sub.ratings.length;
-      wk.submissions = { ...wk.submissions, [subId]: sub };
-      const next = { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
-      saveStore(next);
-      return next;
+      const sub = wk.submissions[subId];
+      if (!sub) return prev;
+      wk.submissions = {
+        ...wk.submissions,
+        [subId]: applyUserRating(sub, activeUserId, rating, {
+          name: member.name,
+          initials: member.initials,
+          hue: member.hue,
+          fg: member.fg,
+          text: text || '',
+        }),
+      };
+      return { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
     });
   };
 
   const toggleWinner = (userId) => {
     setStore((prev) => {
       const wk = { ...prev.weeks[prev.currentWeek], winner: prev.weeks[prev.currentWeek].winner === userId ? undefined : userId };
-      const next = { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
-      saveStore(next);
-      return next;
+      return { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
     });
   };
 
@@ -623,8 +622,7 @@ function AdminView({ store, setStore }) {
     setStore((prev) => {
       const entry = { id: `email-${Date.now()}`, type, subject, recipients: 8, ts: Date.now() };
       const next = { ...prev, emailLog: [entry, ...prev.emailLog] };
-      saveStore(next);
-      return next;
+            return next;
     });
   };
 
@@ -656,14 +654,14 @@ function AdminView({ store, setStore }) {
       <section style={{ marginBottom: 28 }}>
         <h3 style={{ fontSize: 15, marginBottom: 12 }}>Deadlines</h3>
         <label style={{ display: 'block', marginBottom: 10, fontSize: 12 }}>Submit deadline
-          <input type="datetime-local" value={new Date(store.submitDeadline).toISOString().slice(0, 16)} onChange={(e) => setStore((prev) => { const next = { ...prev, submitDeadline: new Date(e.target.value).getTime() }; saveStore(next); return next; })} style={{ display: 'block', width: '100%', marginTop: 4, padding: 8 }} />
+          <input type="datetime-local" value={new Date(store.submitDeadline).toISOString().slice(0, 16)} onChange={(e) => setStore((prev) => { const next = { ...prev, submitDeadline: new Date(e.target.value).getTime() }; return next; })} style={{ display: 'block', width: '100%', marginTop: 4, padding: 8 }} />
         </label>
         <label style={{ display: 'block', marginBottom: 12, fontSize: 12 }}>Vote deadline
-          <input type="datetime-local" value={new Date(store.voteDeadline).toISOString().slice(0, 16)} onChange={(e) => setStore((prev) => { const next = { ...prev, voteDeadline: new Date(e.target.value).getTime() }; saveStore(next); return next; })} style={{ display: 'block', width: '100%', marginTop: 4, padding: 8 }} />
+          <input type="datetime-local" value={new Date(store.voteDeadline).toISOString().slice(0, 16)} onChange={(e) => setStore((prev) => { const next = { ...prev, voteDeadline: new Date(e.target.value).getTime() }; return next; })} style={{ display: 'block', width: '100%', marginTop: 4, padding: 8 }} />
         </label>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {['submit', 'voting', 'closed'].map((p) => (
-            <button key={p} type="button" onClick={() => setStore((prev) => { const next = { ...prev, phase: p }; saveStore(next); return next; })} style={{ padding: '8px 12px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', cursor: 'pointer', fontSize: 12 }}>
+            <button key={p} type="button" onClick={() => setStore((prev) => { const next = { ...prev, phase: p }; return next; })} style={{ padding: '8px 12px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', cursor: 'pointer', fontSize: 12 }}>
               Force {p}
             </button>
           ))}
@@ -674,7 +672,7 @@ function AdminView({ store, setStore }) {
         <h3 style={{ fontSize: 15, marginBottom: 12 }}>Cohort week</h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
           {WEEK_THEMES.map((t) => (
-            <button key={t.weekNum} type="button" onClick={() => setStore((prev) => { const next = { ...prev, cohortWeekNum: t.weekNum }; saveStore(next); return next; })} style={{ padding: 12, borderRadius: 'var(--border-radius-md)', border: store.cohortWeekNum === t.weekNum ? `2px solid ${t.color}` : '1px solid var(--color-border-secondary)', background: t.bg, color: t.fg, cursor: 'pointer', textAlign: 'left', fontSize: 12 }}>
+            <button key={t.weekNum} type="button" onClick={() => setStore((prev) => { const next = { ...prev, cohortWeekNum: t.weekNum }; return next; })} style={{ padding: 12, borderRadius: 'var(--border-radius-md)', border: store.cohortWeekNum === t.weekNum ? `2px solid ${t.color}` : '1px solid var(--color-border-secondary)', background: t.bg, color: t.fg, cursor: 'pointer', textAlign: 'left', fontSize: 12 }}>
               <i className={`ti ${t.icon}`} style={{ marginRight: 6 }} />
               {t.theme}
             </button>
@@ -691,12 +689,12 @@ function AdminView({ store, setStore }) {
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <input value={annText} onChange={(e) => setAnnText(e.target.value)} placeholder="Announcement text" style={{ flex: 1, padding: 10, borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)' }} />
-          <button type="button" onClick={() => { if (!annText.trim()) return; setStore((prev) => { const next = { ...prev, announcements: [...prev.announcements, { id: `a-${Date.now()}`, type: annType, text: annText }] }; saveStore(next); return next; }); setAnnText(''); }} style={{ padding: '10px 16px', border: 'none', borderRadius: 'var(--border-radius-md)', background: theme.color, color: '#fff', cursor: 'pointer', fontWeight: 600 }}>Post</button>
+          <button type="button" onClick={() => { if (!annText.trim()) return; setStore((prev) => { const next = { ...prev, announcements: [...prev.announcements, { id: `a-${Date.now()}`, type: annType, text: annText }] }; return next; }); setAnnText(''); }} style={{ padding: '10px 16px', border: 'none', borderRadius: 'var(--border-radius-md)', background: theme.color, color: '#fff', cursor: 'pointer', fontWeight: 600 }}>Post</button>
         </div>
         {store.announcements.map((a) => (
           <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, padding: 10, border: '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-md)' }}>
             <span style={{ flex: 1, fontSize: 13 }}>{a.text}</span>
-            <button type="button" onClick={() => setStore((prev) => { const next = { ...prev, announcements: prev.announcements.filter((x) => x.id !== a.id) }; saveStore(next); return next; })} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><i className="ti ti-trash" /></button>
+            <button type="button" onClick={() => setStore((prev) => { const next = { ...prev, announcements: prev.announcements.filter((x) => x.id !== a.id) }; return next; })} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><i className="ti ti-trash" /></button>
           </div>
         ))}
       </section>
@@ -705,7 +703,7 @@ function AdminView({ store, setStore }) {
         <h3 style={{ fontSize: 15, marginBottom: 12 }}>Schedule</h3>
         {SCHEDULE_OPTIONS.map((opt) => (
           <label key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, fontSize: 13, cursor: 'pointer' }}>
-            <input type="radio" checked={store.schedule?.label === opt.label} onChange={() => setStore((prev) => { const { submitDeadline, voteDeadline } = calcDeadlines(opt.label); const next = { ...prev, schedule: { label: opt.label }, submitDeadline, voteDeadline }; saveStore(next); return next; })} />
+            <input type="radio" checked={store.schedule?.label === opt.label} onChange={() => setStore((prev) => { const { submitDeadline, voteDeadline } = calcDeadlines(opt.label); const next = { ...prev, schedule: { label: opt.label }, submitDeadline, voteDeadline }; return next; })} />
             {opt.label}
           </label>
         ))}
@@ -737,15 +735,19 @@ export default function App() {
     const member = getMember(activeUserId);
     setStore((prev) => {
       const wk = { ...prev.weeks[prev.currentWeek] };
-      const sub = { ...wk.submissions[subId] };
-      sub.ratings = [...(sub.ratings || []), { userId: activeUserId, rating }];
-      sub.comments = [...(sub.comments || []), { from: member.name, initials: member.initials, hue: member.hue, fg: member.fg, text: text || '', rating, ts: Date.now() }];
-      sub.avgRating = avgRating(sub);
-      sub.votes = sub.ratings.length;
-      wk.submissions = { ...wk.submissions, [subId]: sub };
-      const next = { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
-      saveStore(next);
-      return next;
+      const sub = wk.submissions[subId];
+      if (!sub) return prev;
+      wk.submissions = {
+        ...wk.submissions,
+        [subId]: applyUserRating(sub, activeUserId, rating, {
+          name: member.name,
+          initials: member.initials,
+          hue: member.hue,
+          fg: member.fg,
+          text: text || '',
+        }),
+      };
+      return { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
     });
   };
 
@@ -822,8 +824,7 @@ export default function App() {
           onSave={(id, form) => {
             setStore((prev) => {
               const next = { ...prev, memberProfiles: { ...prev.memberProfiles, [id]: { ...prev.memberProfiles[id], ...form } } };
-              saveStore(next);
-              return next;
+                            return next;
             });
             setSocialMember(null);
           }}

@@ -125,6 +125,8 @@ In **Admin**, add an Anthropic API key (stored only in your browser). Used for:
 
 The app works fully without a key using sensible fallbacks.
 
+**Security note:** The API key is saved in `localStorage` and sent from the browser directly to Anthropic. Use a **personal or throwaway key** for this demo only — never a production or shared team key. A production app would proxy requests through a backend.
+
 ---
 
 ## Data & reset

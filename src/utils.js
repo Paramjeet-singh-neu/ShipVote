@@ -121,6 +121,41 @@ export function avgRating(sub) {
   return Math.round((sum / sub.ratings.length) * 10) / 10;
 }
 
+/** One rating per userId; replaces prior vote and comment from same voter. */
+export function applyUserRating(sub, userId, rating, { name, initials, hue, fg, text }) {
+  const ratings = [...(sub.ratings || [])];
+  const idx = ratings.findIndex((r) => r.userId === userId);
+  if (idx >= 0) ratings[idx] = { userId, rating };
+  else ratings.push({ userId, rating });
+
+  const comments = (sub.comments || []).filter((c) => c.from !== name);
+  comments.push({ from: name, initials, hue, fg, text: text || '', rating, ts: Date.now() });
+
+  const next = { ...sub, ratings, comments };
+  next.avgRating = avgRating(next);
+  next.votes = ratings.length;
+  return next;
+}
+
+export function getCohortAvgDisplay(phase, subs) {
+  if (phase === 'submit') return 'N/A until voting';
+  const rated = subs.filter((s) => (s.avgRating || 0) > 0);
+  if (!rated.length) return '—';
+  const avg = rated.reduce((a, s) => a + s.avgRating, 0) / rated.length;
+  return avg.toFixed(1);
+}
+
+export function parseAiJson(raw) {
+  const cleaned = raw.replace(/```json?|```/gi, '').trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (match) return JSON.parse(match[0]);
+    throw new Error('Invalid AI JSON');
+  }
+}
+
 export function hasUserRated(sub, userId) {
   return sub.ratings?.some((r) => r.userId === userId);
 }
@@ -220,16 +255,11 @@ export function aggregateAllTime(store, weekKey) {
 }
 
 export function openVoting(store) {
-  const next = { ...store, phase: 'voting' };
-  saveStore(next);
-  return next;
+  return { ...store, phase: 'voting' };
 }
 
 export function closeVoting(store) {
-  let next = { ...store, phase: 'closed' };
-  next = aggregateAllTime(next, store.currentWeek);
-  saveStore(next);
-  return next;
+  return aggregateAllTime({ ...store, phase: 'closed' }, store.currentWeek);
 }
 
 export function startNextWeek(store) {
@@ -246,7 +276,7 @@ export function startNextWeek(store) {
     themeWeek: cohortWeekNum,
     theme: theme.theme,
   };
-  const next = {
+  return {
     ...store,
     cohortWeekNum,
     currentWeek,
@@ -255,6 +285,4 @@ export function startNextWeek(store) {
     voteDeadline,
     weeks: { ...store.weeks, [currentWeek]: weekEntry },
   };
-  saveStore(next);
-  return next;
 }

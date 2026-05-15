@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { ANNOUNCEMENT_STYLES, PHASE_COLORS, PHASE_LABELS } from './constants.js';
 import { scoreColor, socialUrl, mergeProfile } from './utils.js';
 
@@ -84,21 +84,34 @@ export function TenRater({ value, onChange, blockSize = 28, disabled }) {
   );
 }
 
-export function Countdown({ deadline, label, onZero, urgentHours = 6 }) {
+export function Countdown({ deadline, label, onZero, urgentHours = 6, enabled = true }) {
   const [now, setNow] = useState(Date.now());
+  const firedRef = useRef(false);
+  const deadlineRef = useRef(deadline);
+
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+
+  if (deadlineRef.current !== deadline) {
+    deadlineRef.current = deadline;
+    firedRef.current = false;
+  }
+
   const diff = Math.max(0, deadline - now);
   const urgent = diff > 0 && diff < urgentHours * 3600000;
   const days = Math.floor(diff / 86400000);
   const hours = Math.floor((diff % 86400000) / 3600000);
   const mins = Math.floor((diff % 3600000) / 60000);
   const secs = Math.floor((diff % 60000) / 1000);
+
   useEffect(() => {
-    if (diff === 0 && onZero) onZero();
-  }, [diff, onZero]);
+    if (diff === 0 && enabled && onZero && !firedRef.current) {
+      firedRef.current = true;
+      onZero();
+    }
+  }, [diff, onZero, enabled]);
 
   return (
     <div style={{ flex: 1, minWidth: 140, padding: '10px 14px', borderRadius: 'var(--border-radius-md)', background: urgent ? '#FAECE7' : 'var(--color-background-secondary)', color: urgent ? '#712B13' : 'var(--color-text-primary)', border: '1px solid var(--color-border-secondary)' }}>

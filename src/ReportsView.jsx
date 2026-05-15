@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { MEMBERS } from './constants.js';
-import { getTheme, getCurrentWeekData, getSubmissionsList, getMember, saveStore } from './utils.js';
+import { getTheme, getCurrentWeekData, getSubmissionsList, getMember } from './utils.js';
 import {
   getBurndownDays,
   memberSubmittedBy,
@@ -91,8 +91,7 @@ function ShipLogFeed({ store, setStore, activeUserId, shareWin }) {
       const root = { ...(prev.shipLogs || {}) };
       root[weekKey] = [entry, ...(root[weekKey] || [])];
       const next = { ...prev, shipLogs: root };
-      saveStore(next);
-      return next;
+            return next;
     });
     setText('');
   };
@@ -270,8 +269,7 @@ function BuildList({ store, setStore, activeUserId, search, onWin }) {
       weekTasks[activeUserId] = nextTasks;
       tasksRoot[weekKey] = weekTasks;
       const next = { ...prev, tasks: tasksRoot };
-      saveStore(next);
-      return next;
+            return next;
     });
   };
 
