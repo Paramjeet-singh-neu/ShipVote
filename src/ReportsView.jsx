@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { MEMBERS } from './constants.js';
-import { getTheme, getCurrentWeekData, getSubmissionsList, getMember } from './utils.js';
+import { getTheme, getCurrentWeekData, getSubmissionsList, getMember, appendActivity } from './utils.js';
 import {
   getBurndownDays,
   memberSubmittedBy,
@@ -286,7 +286,19 @@ function BuildList({ store, setStore, activeUserId, search, onWin }) {
 
   const toggle = (id, taskText, wasDone) => {
     if (!wasDone) onWin?.(taskWinLine(taskText));
-    updateTasks(getMemberTasks(store, activeUserId).map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+    setStore((prev) => {
+      const weekKey = prev.currentWeek;
+      const tasksRoot = { ...(prev.tasks || {}) };
+      const weekTasks = { ...(tasksRoot[weekKey] || {}) };
+      const current = weekTasks[activeUserId] || [];
+      weekTasks[activeUserId] = current.map((t) => (t.id === id ? { ...t, done: !t.done } : t));
+      tasksRoot[weekKey] = weekTasks;
+      let next = { ...prev, tasks: tasksRoot };
+      if (!wasDone) {
+        next = appendActivity(next, { type: 'task_completed', actorId: activeUserId, itemId: id, itemTitle: taskText });
+      }
+      return next;
+    });
   };
 
   const done = tasks.filter((t) => t.done).length;

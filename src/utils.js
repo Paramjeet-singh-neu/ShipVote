@@ -71,6 +71,10 @@ export function createDefaultStore() {
     aiTips: {},
     tasks: {},
     shipLogs: {},
+    commitments: {},
+    activityFeed: {},
+    kudos: {},
+    brainBreak: {},
   };
 }
 
@@ -100,6 +104,10 @@ function ensureWeek(store) {
   if (!store.aiTips) store.aiTips = {};
   if (!store.tasks) store.tasks = {};
   if (!store.shipLogs) store.shipLogs = {};
+  if (!store.commitments) store.commitments = {};
+  if (!store.activityFeed) store.activityFeed = {};
+  if (!store.kudos) store.kudos = {};
+  if (!store.brainBreak) store.brainBreak = {};
   return store;
 }
 
@@ -260,6 +268,75 @@ export function openVoting(store) {
 
 export function closeVoting(store) {
   return aggregateAllTime({ ...store, phase: 'closed' }, store.currentWeek);
+}
+
+export function formatRelative(ts) {
+  const diff = Date.now() - ts;
+  if (diff < 60000) return 'just now';
+  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
+export function getWeekCommitments(store, weekKey = store.currentWeek) {
+  return store.commitments?.[weekKey] || {};
+}
+
+export function setCommitment(store, userId, text) {
+  const weekKey = store.currentWeek;
+  const root = { ...(store.commitments || {}) };
+  const wk = { ...(root[weekKey] || {}) };
+  wk[userId] = { text, updatedAt: Date.now() };
+  root[weekKey] = wk;
+  return { ...store, commitments: root };
+}
+
+export function getWeekActivity(store, weekKey = store.currentWeek) {
+  return store.activityFeed?.[weekKey] || [];
+}
+
+export function appendActivity(store, entry) {
+  const weekKey = store.currentWeek;
+  const root = { ...(store.activityFeed || {}) };
+  const id = `act-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  root[weekKey] = [{ id, createdAt: Date.now(), ...entry }, ...(root[weekKey] || [])];
+  return { ...store, activityFeed: root };
+}
+
+export function getWeekKudos(store, weekKey = store.currentWeek) {
+  return store.kudos?.[weekKey] || {};
+}
+
+/** Toggle one reaction (fire/clap/rocket) by a member on a target; stores actor IDs so counts derive from arrays. */
+export function toggleKudo(store, targetId, kudoKey, userId) {
+  const weekKey = store.currentWeek;
+  const root = { ...(store.kudos || {}) };
+  const wk = { ...(root[weekKey] || {}) };
+  const target = { ...(wk[targetId] || {}) };
+  const list = [...(target[kudoKey] || [])];
+  const idx = list.findIndex((r) => r.userId === userId);
+  if (idx >= 0) list.splice(idx, 1);
+  else list.push({ userId, createdAt: Date.now() });
+  target[kudoKey] = list;
+  wk[targetId] = target;
+  root[weekKey] = wk;
+  return { ...store, kudos: root };
+}
+
+export function countNewSince(store, sinceTs) {
+  if (!sinceTs) return { ships: 0, kudos: 0 };
+  const feed = getWeekActivity(store);
+  const ships = feed.filter((e) => e.type === 'submission' && e.createdAt > sinceTs).length;
+  const kudosWk = getWeekKudos(store);
+  let kudos = 0;
+  Object.values(kudosWk).forEach((target) => {
+    Object.values(target).forEach((list) => {
+      (list || []).forEach((r) => {
+        if (r.createdAt > sinceTs) kudos += 1;
+      });
+    });
+  });
+  return { ships, kudos };
 }
 
 export function startNextWeek(store) {

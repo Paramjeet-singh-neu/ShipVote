@@ -1,6 +1,6 @@
 # ShipVote
 
-A browser-based **cohort PM tool** for tracking weekly ships, running voting, and prepping Friday demos — built as the Cohort 1 **Week 1: PM Tool** project. Everything runs client-side with no backend, no auth, and no database.
+A **cohort project-management platform** for the Hult Summer Pilot (Week 1). ShipVote combines a shared Supabase-backed PM baseline (accounts, projects, tasks, assignments, status workflows) with a motivation layer that makes progress visible and celebrating ships feel good.
 
 **Live demo:** [https://ship-vote-three.vercel.app/](https://ship-vote-three.vercel.app/)  
 **Repository:** [https://github.com/Paramjeet-singh-neu/ShipVote](https://github.com/Paramjeet-singh-neu/ShipVote)
@@ -9,132 +9,104 @@ A browser-based **cohort PM tool** for tracking weekly ships, running voting, an
 
 ## What it does
 
-ShipVote gives an eight-person cohort a single place to see **who shipped what each week**, **rate builds**, **pick a winner**, and **prep for Friday voting calls** — without feeling like surveillance. Progress is voluntary and celebratory (ship logs, momentum charts, crew dispatch emails), not manager dashboards.
+ShipVote gives the cohort:
 
-Because there is no login, you **switch identity by clicking avatars** in the sidebar. The full weekly cycle (submit → vote → close → next week) works in one browser tab by switching between members.
+1. **Shared workspace** — sign up, create projects, assign tasks, move work through To do → In progress → Done, filter by project/status/assignee
+2. **Motivation layer** — commitment wall, ship feed + kudos, collective progress, daily tech fact, daily brain break, Ship Room
+
+Identity for the shared PM layer is real email/password auth. The Board still includes demo crew avatars for the weekly ship/vote cycle.
 
 ---
 
 ## Features
 
-### Board (default view)
+### Projects & tasks (ballot baseline)
 
-- **Theme banner** for the current cohort week (six themes: PM Tool, Comms Platform, Vibe Marketing, etc.) with description and countdown timers for submit and voting deadlines
-- **AI motivational tip** during submit phase (Anthropic API, cached per week; fallback copy without a key)
-- **Dock your ship** submission form with **required PR URL** and **live URL** for cohort entry, plus optional repo link and AI-generated summary (tldr, tags, impact, type)
-- **Submission cards** in a responsive grid: expand for full description, impact, comments, and **PR / Live / Repo** links
-- **Stat chips:** docked count, still building, average score
-- **“Still in the lab”** row for members who have not submitted yet
+- Open email/password signup (supports 30+ accounts)
+- Create / edit / archive projects
+- Create tasks with title, description, status, assignee
+- Status workflow: `todo` → `in_progress` → `done`
+- Assign tasks to any registered member
+- Filter task list by project, status, and assignee
+- Data persists in Supabase across refresh and redeploy
 
-### Feedback
+### Board (motivation + weekly ships)
 
-- Locked during submit phase; opens when voting starts
-- **10-block rating widget** with hover colors and optional comments
-- Submissions sorted by average rating; cannot rate your own ship
-- **Mark week winner** when phase is closed (toggle on/off)
+- Theme banner, deadlines, AI tip (optional)
+- Collective progress bar
+- Daily tech fact + encouragement
+- Daily Brain Break puzzle
+- Commitment wall
+- Ship feed (docked ships + completed tasks) with kudos
+- Dock-your-ship submission flow for weekly builds
 
-### Leaderboard
+### Ship Room / Feedback / Leaderboard / Friday Demo / Admin
 
-- **This week** — browse past weeks, medals for top 3, trophy for winner
-- **All-time** — aggregated ratings across closed weeks
-
-### Ship Room (Reports / PM layer)
-
-Motivation-first analytics, not tracking:
-
-- **Ship Room hero** — cohort docked %, dynamic encouragement copy
-- **Ship log** — voluntary “what did you move forward today?” feed for the crew
-- **Harbor momentum** — ships landing Mon→Thu (chart + builder grid)
-- **Your build list** — per-member tasks with progress bar; **shareable win line** when you check a task off
-- **Crew dispatch** — plain-text status email preview (submitted, still building, standouts, ship logs) with copy-to-clipboard
-
-### Friday Demo (presentation mode)
-
-- Full-screen walkthrough of submissions
-- Progress strip to jump between slides
-- Live rating panel with 10-block rater during voting phase
-
-### Admin
-
-- Simulated cohort emails (welcome, submit reminder, voting open, results) with log
-- Editable submit/vote deadlines and schedule presets
-- Force phase: submit / voting / closed
-- Cohort week theme picker (6 weeks)
-- Announcements CRUD (info, warning, success, reminder)
-- Optional **Anthropic API key** for AI tips and submission summaries
-
-### Everywhere
-
-- **Announcements bar** (up to two, dismiss per session)
-- **Social profiles** — click any avatar to edit bio and links (stored in `localStorage`)
-- **Mobile** — bottom tab bar under 640px; independent scroll for sidebar and main content
-- **Light/dark** via system preference and CSS variables
+Motivation analytics, voting UI (voting phase only), leaderboard, presentation mode, and admin schedule/announcement controls.
 
 ---
 
 ## Tech stack
 
-| | |
+| Layer | Choice |
 |--|--|
-| UI | React 19, Vite 8, JSX |
-| Persistence | `localStorage` (`shipvote_local`, active user, optional API key) |
-| Icons | [Tabler Icons](https://tabler-icons.io/) webfont (CDN) |
-| Styling | Inline styles only; CSS variables for theme |
-| AI (optional) | Anthropic Messages API (`claude-sonnet-4-20250514`) via `fetch` |
-| Deploy | Vercel ([`vercel.json`](vercel.json)) or Netlify ([`netlify.toml`](netlify.toml)) |
-
-No Supabase, no GitHub OAuth, no edge functions, no real email delivery.
+| UI | React 19, Vite 8, JSX, inline styles + CSS variables |
+| Shared data | Supabase Auth + Postgres (`profiles`, `projects`, `tasks`) |
+| Motivation data | `localStorage` (`shipvote_local`) |
+| Icons | Tabler Icons webfont |
+| Deploy | Vercel / Netlify |
 
 ---
 
-## Run locally
+## Setup (fresh clone)
 
-```bash
-git clone https://github.com/Paramjeet-singh-neu/ShipVote.git
-cd ShipVote
-npm install
-npm run dev
-```
-
-Open [http://localhost:5173](http://localhost:5173). Click different avatars in the sidebar to act as different cohort members.
+1. Clone the repo
+2. `npm install`
+3. Copy `.env.example` → `.env.local` and set:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY` (publishable or legacy anon key)
+4. In Supabase SQL Editor, run `supabase/schema.sql`
+5. Auth → Providers → Email → disable **Confirm email**
+6. `npm run dev` → http://localhost:5173
+7. Sign up → **Projects** → create a project + tasks
 
 ```bash
 npm run build    # production build → dist/
 npm run preview  # preview production build locally
 ```
 
----
+### Vercel env vars
 
-## Cohort entry (PR + live URL)
-
-To complete the project requirement:
-
-1. **Pull request** — [open or link your PR](https://github.com/Paramjeet-singh-neu/ShipVote) on GitHub.
-2. **Live URL** — [https://ship-vote-three.vercel.app/](https://ship-vote-three.vercel.app/) for cohort testing.
-
-On the **Board**, pick your avatar → **Dock your ship** → paste both URLs → **Submit entry**.
+Set the same `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the Vercel project, then redeploy.
 
 ---
 
-## Optional: AI features
+## Motivation / engagement design
 
-In **Admin**, add an Anthropic API key (stored only in your browser). Used for:
-
-- One motivational tip on the Board during submit phase (cached per week)
-- Submission summaries on dock (tldr, tags, impact, type)
-
-The app works fully without a key using sensible fallbacks.
-
-**Security note:** The API key is saved in `localStorage` and sent from the browser directly to Anthropic. Use a **personal or throwaway key** for this demo only — never a production or shared team key. A production app would proxy requests through a backend.
+- Progress is visible without feeling like surveillance
+- Completing a shared task posts into the Ship Feed
+- Kudos (🔥 👏 🚀) are mid-week relatedness; numeric ratings stay gated to voting phase
+- Daily tech fact + encouragement and Brain Break give a healthy reset when blocked
+- Ship Room focuses on harbor momentum and crew dispatch, not manager dashboards
 
 ---
 
-## Data & reset
+## Known limitations
 
-All state lives under `shipvote_local` in `localStorage`. Clear site data in the browser to reset the prototype.
+- Motivation surfaces (commitments, kudos, brain-break streaks, ship logs) are still browser-local; the PM baseline is shared via Supabase
+- Board demo crew avatars are separate from Supabase account identity
+- No email reminders / notifications yet
+- Optional Anthropic key is browser-stored for tips/summaries only
+- No automated E2E test suite yet
+
+---
+
+## Agent usage
+
+See [`AGENTS.md`](AGENTS.md). Cursor agents were used for feature implementation, Supabase wiring, motivation mechanics, and submission prep. Product decisions, eligibility checks, and verification were directed manually.
 
 ---
 
 ## Author
 
-Paramjeet Singh — Cohort 1, Week 1 PM Tool (`ShipVote`)
+Paramjeet Singh (`@paramjeet-singh-neu`) — Summer Pilot 2026 · Cohort 65 · Week 1 PM Tool

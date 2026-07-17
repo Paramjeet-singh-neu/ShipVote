@@ -1,0 +1,349 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useAuth } from './lib/auth.jsx';
+import { TASK_STATUSES, statusLabel, supabase } from './lib/supabase.js';
+import { appendActivity } from './utils.js';
+import { Tag } from './components.jsx';
+
+const inputStyle = {
+  width: '100%',
+  padding: '8px 10px',
+  borderRadius: 'var(--border-radius-md)',
+  border: '1px solid var(--color-border-secondary)',
+  background: 'var(--color-background-secondary)',
+  color: 'var(--color-text-primary)',
+  fontSize: 13,
+};
+
+const STATUS_COLORS = {
+  todo: { bg: '#EEEDFE', fg: '#3C3489' },
+  in_progress: { bg: '#FAEEDA', fg: '#633806' },
+  done: { bg: '#EAF3DE', fg: '#27500A' },
+};
+
+export default function PmView({ search = '', setStore }) {
+  const { user, profile } = useAuth();
+  const [profiles, setProfiles] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [tasks, setTasks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [filterProject, setFilterProject] = useState('all');
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [filterAssignee, setFilterAssignee] = useState('all');
+  const [projectForm, setProjectForm] = useState({ name: '', description: '' });
+  const [editingProjectId, setEditingProjectId] = useState(null);
+  const [taskForm, setTaskForm] = useState({
+    title: '',
+    description: '',
+    project_id: '',
+    status: 'todo',
+    assignee_id: '',
+  });
+
+  const refresh = useCallback(async () => {
+    if (!supabase) return;
+    setLoading(true);
+    setError('');
+    try {
+      const [profilesRes, projectsRes, tasksRes] = await Promise.all([
+        supabase.from('profiles').select('*').order('display_name'),
+        supabase.from('projects').select('*').order('created_at', { ascending: false }),
+        supabase.from('tasks').select('*').order('updated_at', { ascending: false }),
+      ]);
+      if (profilesRes.error) throw profilesRes.error;
+      if (projectsRes.error) throw projectsRes.error;
+      if (tasksRes.error) throw tasksRes.error;
+      setProfiles(profilesRes.data || []);
+      setProjects(projectsRes.data || []);
+      setTasks(tasksRes.data || []);
+      if (!taskForm.project_id && projectsRes.data?.length) {
+        setTaskForm((prev) => ({ ...prev, project_id: projectsRes.data.find((p) => !p.archived)?.id || projectsRes.data[0].id }));
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to load projects/tasks');
+    } finally {
+      setLoading(false);
+    }
+  }, [taskForm.project_id]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const profileMap = useMemo(() => Object.fromEntries(profiles.map((p) => [p.id, p])), [profiles]);
+  const activeProjects = projects.filter((p) => !p.archived);
+  const archivedProjects = projects.filter((p) => p.archived);
+
+  const filteredTasks = tasks.filter((t) => {
+    if (filterProject !== 'all' && t.project_id !== filterProject) return false;
+    if (filterStatus !== 'all' && t.status !== filterStatus) return false;
+    if (filterAssignee === 'unassigned' && t.assignee_id) return false;
+    if (filterAssignee !== 'all' && filterAssignee !== 'unassigned' && t.assignee_id !== filterAssignee) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      const hay = `${t.title} ${t.description}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const saveProject = async (e) => {
+    e.preventDefault();
+    if (!projectForm.name.trim()) return;
+    setError('');
+    try {
+      if (editingProjectId) {
+        const { error: updateError } = await supabase
+          .from('projects')
+          .update({ name: projectForm.name.trim(), description: projectForm.description.trim() })
+          .eq('id', editingProjectId);
+        if (updateError) throw updateError;
+      } else {
+        const { error: insertError } = await supabase.from('projects').insert({
+          name: projectForm.name.trim(),
+          description: projectForm.description.trim(),
+          owner_id: user.id,
+        });
+        if (insertError) throw insertError;
+      }
+      setProjectForm({ name: '', description: '' });
+      setEditingProjectId(null);
+      await refresh();
+    } catch (err) {
+      setError(err.message || 'Could not save project');
+    }
+  };
+
+  const archiveProject = async (project, archived) => {
+    setError('');
+    try {
+      const { error: updateError } = await supabase.from('projects').update({ archived }).eq('id', project.id);
+      if (updateError) throw updateError;
+      await refresh();
+    } catch (err) {
+      setError(err.message || 'Could not update project');
+    }
+  };
+
+  const createTask = async (e) => {
+    e.preventDefault();
+    if (!taskForm.title.trim() || !taskForm.project_id) return;
+    setError('');
+    try {
+      const { error: insertError } = await supabase.from('tasks').insert({
+        title: taskForm.title.trim(),
+        description: taskForm.description.trim(),
+        project_id: taskForm.project_id,
+        status: taskForm.status,
+        assignee_id: taskForm.assignee_id || null,
+        created_by: user.id,
+      });
+      if (insertError) throw insertError;
+      setTaskForm((prev) => ({ ...prev, title: '', description: '', status: 'todo', assignee_id: '' }));
+      await refresh();
+    } catch (err) {
+      setError(err.message || 'Could not create task');
+    }
+  };
+
+  const updateTask = async (taskId, patch) => {
+    setError('');
+    try {
+      const existing = tasks.find((t) => t.id === taskId);
+      const { error: updateError } = await supabase.from('tasks').update(patch).eq('id', taskId);
+      if (updateError) throw updateError;
+      if (
+        setStore
+        && patch.status === 'done'
+        && existing
+        && existing.status !== 'done'
+      ) {
+        const initials = (profile?.display_name || 'U')
+          .split(/\s+/)
+          .map((part) => part[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase();
+        setStore((prev) => appendActivity(prev, {
+          type: 'task_completed',
+          actorId: user.id,
+          actorName: profile?.display_name || profile?.email || 'Crewmate',
+          actorInitials: initials || 'SV',
+          actorHue: '#7F77DD',
+          actorFg: '#3C3489',
+          itemId: taskId,
+          itemTitle: existing.title,
+        }));
+      }
+      await refresh();
+    } catch (err) {
+      setError(err.message || 'Could not update task');
+    }
+  };
+
+  const deleteTask = async (taskId) => {
+    setError('');
+    try {
+      const { error: deleteError } = await supabase.from('tasks').delete().eq('id', taskId);
+      if (deleteError) throw deleteError;
+      await refresh();
+    } catch (err) {
+      setError(err.message || 'Could not delete task');
+    }
+  };
+
+  return (
+    <div style={{ padding: 16, flex: 1, overflow: 'auto', paddingBottom: 80 }}>
+      <header style={{ marginBottom: 18 }}>
+        <h2 style={{ margin: '0 0 6px', fontSize: 20 }}>Projects & tasks</h2>
+        <p style={{ margin: 0, color: 'var(--color-text-secondary)', fontSize: 13 }}>
+          Shared cohort workspace for {profile?.display_name || 'you'}. Create projects, assign work, and move tasks through To do → In progress → Done.
+        </p>
+      </header>
+
+      {error && (
+        <div style={{ marginBottom: 14, padding: 12, borderRadius: 'var(--border-radius-md)', background: '#FAECE7', color: '#712B13', border: '1px solid #F0997B', fontSize: 13 }}>
+          {error}
+        </div>
+      )}
+
+      <section style={{ marginBottom: 22, padding: 14, border: '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-lg)' }}>
+        <h3 style={{ margin: '0 0 10px', fontSize: 15 }}>{editingProjectId ? 'Edit project' : 'Create project'}</h3>
+        <form onSubmit={saveProject} style={{ display: 'grid', gap: 8 }}>
+          <input required value={projectForm.name} onChange={(e) => setProjectForm({ ...projectForm, name: e.target.value })} placeholder="Project name" style={inputStyle} />
+          <textarea value={projectForm.description} onChange={(e) => setProjectForm({ ...projectForm, description: e.target.value })} placeholder="Description" rows={2} style={{ ...inputStyle, resize: 'vertical' }} />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="submit" style={{ padding: '8px 14px', border: 'none', borderRadius: 'var(--border-radius-md)', background: '#7F77DD', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
+              {editingProjectId ? 'Save project' : 'Create project'}
+            </button>
+            {editingProjectId && (
+              <button type="button" onClick={() => { setEditingProjectId(null); setProjectForm({ name: '', description: '' }); }} style={{ padding: '8px 14px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'transparent', cursor: 'pointer' }}>
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+
+      <section style={{ marginBottom: 22 }}>
+        <h3 style={{ margin: '0 0 10px', fontSize: 15 }}>Active projects ({activeProjects.length})</h3>
+        {loading ? (
+          <p style={{ color: 'var(--color-text-secondary)' }}>Loading…</p>
+        ) : activeProjects.length === 0 ? (
+          <p style={{ color: 'var(--color-text-secondary)' }}>No projects yet — create the first one above.</p>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10 }}>
+            {activeProjects.map((project) => {
+              const count = tasks.filter((t) => t.project_id === project.id).length;
+              const done = tasks.filter((t) => t.project_id === project.id && t.status === 'done').length;
+              return (
+                <div key={project.id} style={{ padding: 12, border: '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-md)' }}>
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>{project.name}</div>
+                  <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', minHeight: 34 }}>{project.description || 'No description'}</div>
+                  <div style={{ margin: '8px 0', fontSize: 12 }}>{done}/{count} tasks done</div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button type="button" onClick={() => { setEditingProjectId(project.id); setProjectForm({ name: project.name, description: project.description || '' }); }} style={{ padding: '5px 10px', borderRadius: 99, border: '1px solid var(--color-border-secondary)', background: 'transparent', cursor: 'pointer', fontSize: 11 }}>Edit</button>
+                    <button type="button" onClick={() => archiveProject(project, true)} style={{ padding: '5px 10px', borderRadius: 99, border: '1px solid var(--color-border-secondary)', background: 'transparent', cursor: 'pointer', fontSize: 11 }}>Archive</button>
+                    <button type="button" onClick={() => setFilterProject(project.id)} style={{ padding: '5px 10px', borderRadius: 99, border: '1px solid #AFA9EC', background: '#EEEDFE', color: '#3C3489', cursor: 'pointer', fontSize: 11 }}>Filter tasks</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {archivedProjects.length > 0 && (
+          <div style={{ marginTop: 12, fontSize: 12, color: 'var(--color-text-secondary)' }}>
+            Archived: {archivedProjects.map((p) => p.name).join(', ')}{' '}
+            {archivedProjects.map((p) => (
+              <button key={p.id} type="button" onClick={() => archiveProject(p, false)} style={{ marginLeft: 6, border: 'none', background: 'none', color: '#7F77DD', cursor: 'pointer', fontSize: 12 }}>restore {p.name}</button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section style={{ marginBottom: 22, padding: 14, border: '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-lg)' }}>
+        <h3 style={{ margin: '0 0 10px', fontSize: 15 }}>Create task</h3>
+        <form onSubmit={createTask} style={{ display: 'grid', gap: 8 }}>
+          <input required value={taskForm.title} onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })} placeholder="Task title" style={inputStyle} />
+          <textarea value={taskForm.description} onChange={(e) => setTaskForm({ ...taskForm, description: e.target.value })} placeholder="Description" rows={2} style={{ ...inputStyle, resize: 'vertical' }} />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
+            <select required value={taskForm.project_id} onChange={(e) => setTaskForm({ ...taskForm, project_id: e.target.value })} style={inputStyle}>
+              <option value="">Select project</option>
+              {activeProjects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <select value={taskForm.status} onChange={(e) => setTaskForm({ ...taskForm, status: e.target.value })} style={inputStyle}>
+              {TASK_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+            <select value={taskForm.assignee_id} onChange={(e) => setTaskForm({ ...taskForm, assignee_id: e.target.value })} style={inputStyle}>
+              <option value="">Unassigned</option>
+              {profiles.map((p) => <option key={p.id} value={p.id}>{p.display_name} (@{p.username})</option>)}
+            </select>
+          </div>
+          <button type="submit" disabled={!activeProjects.length} style={{ width: 'fit-content', padding: '8px 14px', border: 'none', borderRadius: 'var(--border-radius-md)', background: '#1D9E75', color: '#fff', fontWeight: 700, cursor: activeProjects.length ? 'pointer' : 'not-allowed', opacity: activeProjects.length ? 1 : 0.5 }}>
+            Add task
+          </button>
+        </form>
+      </section>
+
+      <section>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+          <h3 style={{ margin: 0, fontSize: 15 }}>Task list ({filteredTasks.length})</h3>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <select value={filterProject} onChange={(e) => setFilterProject(e.target.value)} style={{ ...inputStyle, width: 'auto' }}>
+              <option value="all">All projects</option>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.archived ? ' (archived)' : ''}</option>)}
+            </select>
+            <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{ ...inputStyle, width: 'auto' }}>
+              <option value="all">All statuses</option>
+              {TASK_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+            <select value={filterAssignee} onChange={(e) => setFilterAssignee(e.target.value)} style={{ ...inputStyle, width: 'auto' }}>
+              <option value="all">All assignees</option>
+              <option value="unassigned">Unassigned</option>
+              {profiles.map((p) => <option key={p.id} value={p.id}>{p.display_name}</option>)}
+            </select>
+          </div>
+        </div>
+
+        {filteredTasks.length === 0 ? (
+          <p style={{ color: 'var(--color-text-secondary)' }}>No tasks match these filters.</p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {filteredTasks.map((task) => {
+              const project = projects.find((p) => p.id === task.project_id);
+              const assignee = task.assignee_id ? profileMap[task.assignee_id] : null;
+              const colors = STATUS_COLORS[task.status] || STATUS_COLORS.todo;
+              return (
+                <div key={task.id} style={{ padding: 12, border: '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-md)' }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                    <div style={{ flex: 1, minWidth: 180 }}>
+                      <div style={{ fontWeight: 700 }}>{task.title}</div>
+                      <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>{task.description || 'No description'}</div>
+                      <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                        <Tag bg={colors.bg} color={colors.fg}>{statusLabel(task.status)}</Tag>
+                        <Tag>{project?.name || 'Unknown project'}</Tag>
+                        <Tag>{assignee ? `Assigned: ${assignee.display_name}` : 'Unassigned'}</Tag>
+                      </div>
+                    </div>
+                    <div style={{ display: 'grid', gap: 6, minWidth: 150 }}>
+                      <select value={task.status} onChange={(e) => updateTask(task.id, { status: e.target.value })} style={inputStyle}>
+                        {TASK_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                      </select>
+                      <select value={task.assignee_id || ''} onChange={(e) => updateTask(task.id, { assignee_id: e.target.value || null })} style={inputStyle}>
+                        <option value="">Unassigned</option>
+                        {profiles.map((p) => <option key={p.id} value={p.id}>{p.display_name}</option>)}
+                      </select>
+                      <button type="button" onClick={() => deleteTask(task.id)} style={{ padding: '6px 10px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'transparent', cursor: 'pointer', fontSize: 12 }}>
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

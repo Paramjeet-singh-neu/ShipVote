@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { ANNOUNCEMENT_STYLES, PHASE_COLORS, PHASE_LABELS } from './constants.js';
+import { ANNOUNCEMENT_STYLES, PHASE_COLORS, PHASE_LABELS, KUDOS_TYPES } from './constants.js';
 import { scoreColor, socialUrl, mergeProfile } from './utils.js';
 
 export function Avatar({ member, size = 32, active, onClick, style = {} }) {
@@ -169,6 +169,47 @@ export function AnnouncementsBar({ announcements, dismissed, onDismiss }) {
   );
 }
 
+export function KudosRow({ kudos, targetId, ownerId, activeUserId, onToggle }) {
+  const data = (kudos && kudos[targetId]) || {};
+  const isOwn = ownerId === activeUserId;
+  return (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
+      {KUDOS_TYPES.map((k) => {
+        const list = data[k.key] || [];
+        const count = list.length;
+        const reacted = list.some((r) => r.userId === activeUserId);
+        return (
+          <button
+            key={k.key}
+            type="button"
+            disabled={isOwn}
+            title={isOwn ? "You can't react to your own ship" : k.label}
+            onClick={() => !isOwn && onToggle(targetId, k.key)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: '3px 9px',
+              borderRadius: 99,
+              border: `1px solid ${reacted ? 'var(--color-text-primary)' : 'var(--color-border-secondary)'}`,
+              background: reacted ? 'var(--color-background-secondary)' : 'var(--color-background-primary)',
+              color: 'var(--color-text-primary)',
+              cursor: isOwn ? 'not-allowed' : 'pointer',
+              fontSize: 13,
+              fontWeight: 600,
+              opacity: isOwn ? 0.45 : 1,
+              lineHeight: 1.4,
+            }}
+          >
+            <span style={{ fontSize: 14 }}>{k.emoji}</span>
+            {count > 0 && <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{count}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function PhaseBadge({ phase, small }) {
   const color = PHASE_COLORS[phase] || '#888';
   return (
@@ -284,10 +325,11 @@ export function ProjectLinks({ sub, compact }) {
   );
 }
 
-export function SubmissionCard({ sub, activeUserId, profiles, theme, expanded, onToggle, searchActive, isWinner }) {
+export function SubmissionCard({ sub, activeUserId, profiles, theme, expanded, onToggle, searchActive, isWinner, phase, kudos, onKudo }) {
   const isYou = sub.userId === activeUserId;
   const member = { id: sub.userId, name: sub.name, initials: sub.initials, hue: sub.hue, fg: sub.fg };
   const avg = sub.avgRating || 0;
+  const showScore = phase !== 'submit' && avg > 0;
   return (
     <div
       onClick={onToggle}
@@ -317,8 +359,13 @@ export function SubmissionCard({ sub, activeUserId, profiles, theme, expanded, o
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
         {(sub.ai?.tags || []).slice(0, 3).map((t) => <Tag key={t}>{t}</Tag>)}
       </div>
-      {avg > 0 && <div style={{ marginBottom: 8 }}><ScoreBar value={avg} /></div>}
+      {showScore && <div style={{ marginBottom: 8 }}><ScoreBar value={avg} /></div>}
       <ProjectLinks sub={sub} />
+      {onKudo && (
+        <div style={{ marginTop: 10 }}>
+          <KudosRow kudos={kudos} targetId={sub.id} ownerId={sub.userId} activeUserId={activeUserId} onToggle={onKudo} />
+        </div>
+      )}
       {expanded && (
         <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--color-border-secondary)' }} onClick={(e) => e.stopPropagation()}>
           <p style={{ fontSize: 13, lineHeight: 1.5, margin: '0 0 10px' }}>{sub.desc}</p>

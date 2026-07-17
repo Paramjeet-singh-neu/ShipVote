@@ -6,6 +6,10 @@ import {
   SCHEDULE_OPTIONS,
   ACTIVE_USER_KEY,
   API_KEY_STORAGE,
+  LAST_SEEN_KEY,
+  TECH_FACTS,
+  TECH_ENCOURAGEMENTS,
+  DAILY_PUZZLES,
 } from './constants.js';
 import {
   loadStore,
@@ -28,6 +32,14 @@ import {
   startNextWeek,
   calcDeadlines,
   getMember,
+  getWeekCommitments,
+  setCommitment,
+  getWeekActivity,
+  appendActivity,
+  getWeekKudos,
+  toggleKudo,
+  countNewSince,
+  formatRelative,
 } from './utils.js';
 import {
   Avatar,
@@ -43,12 +55,17 @@ import {
   SocialModal,
   SubmissionCard,
   ProjectLinks,
+  KudosRow,
 } from './components.jsx';
 import ReportsView from './ReportsView.jsx';
+import AuthScreen from './AuthScreen.jsx';
+import PmView from './PmView.jsx';
+import { useAuth } from './lib/auth.jsx';
 
-const VIEWS = { board: 'Board', feedback: 'Feedback', leaderboard: 'Leaderboard', reports: 'Ship Room', admin: 'Admin' };
+const VIEWS = { projects: 'Projects', board: 'Board', feedback: 'Feedback', leaderboard: 'Leaderboard', reports: 'Ship Room', admin: 'Admin' };
 
 const VIEW_ICONS = {
+  projects: 'list-check',
   board: 'layout-board',
   feedback: 'message-circle',
   leaderboard: 'trophy',
@@ -76,6 +93,8 @@ function Sidebar({
   onEditSocials,
   onAvatarClick,
   mobile,
+  authProfile,
+  onSignOut,
 }) {
   const theme = getTheme(store.cohortWeekNum);
   const week = getCurrentWeekData(store);
@@ -156,7 +175,16 @@ function Sidebar({
       </nav>
 
       <div style={{ padding: '12px 14px', borderTop: '1px solid var(--color-border-secondary)' }}>
-        <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginBottom: 8 }}>The crew</div>
+        <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginBottom: 8 }}>Signed in</div>
+        <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>{authProfile?.display_name || 'Account'}</div>
+        <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginBottom: 8 }}>@{authProfile?.username || 'user'}</div>
+        <button type="button" onClick={onSignOut} style={{ background: 'none', border: 'none', color: 'var(--color-text-secondary)', fontSize: 11, cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>
+          Sign out
+        </button>
+      </div>
+
+      <div style={{ padding: '12px 14px', borderTop: '1px solid var(--color-border-secondary)' }}>
+        <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginBottom: 8 }}>Demo crew (Board personas)</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {MEMBERS.map((m) => (
             <Avatar
@@ -269,7 +297,7 @@ function PresentationMode({
         </div>
         <div style={{ width: mobile ? '100%' : 300, flexShrink: 0, borderLeft: mobile ? 'none' : '1px solid var(--color-border-secondary)', borderTop: mobile ? '1px solid var(--color-border-secondary)' : 'none', padding: 24, overflow: 'auto' }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)', marginBottom: 12 }}>Live rating</div>
-          {(sub?.avgRating || 0) > 0 && (
+          {store.phase !== 'submit' && (sub?.avgRating || 0) > 0 && (
             <div style={{ marginBottom: 20 }}>
               <div style={{ fontSize: 38, fontWeight: 700, color: scoreColor(sub.avgRating) }}>{sub.avgRating}</div>
               <div style={{ fontSize: 13, color: 'var(--color-text-secondary)' }}>/10 · {sub.votes || sub.ratings?.length || 0} votes</div>
@@ -301,7 +329,297 @@ function PresentationMode({
   );
 }
 
-function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarClick, onOpenVoting, onCloseVoting }) {
+function CollectiveProgress({ subs, theme }) {
+  const shipped = new Set(subs.map((s) => s.userId)).size;
+  const total = MEMBERS.length;
+  const pct = Math.round((shipped / total) * 100);
+  const full = shipped === total;
+  const fill = full ? '#1D9E75' : theme.color;
+  return (
+    <div style={{ marginBottom: 16, padding: 14, borderRadius: 'var(--border-radius-lg)', border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-primary)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 13, fontWeight: 700 }}>
+          {full ? 'Full crew shipped 🎉' : `${shipped} of ${total} shipped this week`}
+        </span>
+        <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>{pct}%</span>
+      </div>
+      <div style={{ height: 10, background: 'var(--color-border-secondary)', borderRadius: 99, overflow: 'hidden' }}>
+        <div style={{ width: `${pct}%`, height: '100%', background: fill, borderRadius: 99, transition: 'width 0.35s ease' }} />
+      </div>
+    </div>
+  );
+}
+
+function DailyTechFact({ theme }) {
+  const now = new Date();
+  const dayNumber = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+  const fact = TECH_FACTS[dayNumber % TECH_FACTS.length];
+  const encouragement = TECH_ENCOURAGEMENTS[dayNumber % TECH_ENCOURAGEMENTS.length];
+
+  return (
+    <aside style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 16, padding: 14, borderRadius: 'var(--border-radius-lg)', border: `1px solid ${theme.color}44`, background: `linear-gradient(135deg, ${theme.bg}, var(--color-background-primary))` }}>
+      <div style={{ width: 34, height: 34, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '50%', background: theme.color, color: '#fff' }}>
+        <i className="ti ti-bulb" style={{ fontSize: 18 }} />
+      </div>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ marginBottom: 3, color: theme.fg, fontSize: 11, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+          Daily tech fact
+        </div>
+        <div style={{ color: 'var(--color-text-primary)', fontSize: 13, lineHeight: 1.5 }}>{fact}</div>
+        <div style={{ marginTop: 7, color: theme.fg, fontSize: 13, fontWeight: 700, lineHeight: 1.5 }}>
+          {encouragement}
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function localDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function puzzleStreak(solvedDates) {
+  const solved = new Set(solvedDates);
+  const cursor = new Date();
+  if (!solved.has(localDateKey(cursor))) cursor.setDate(cursor.getDate() - 1);
+  let streak = 0;
+  while (solved.has(localDateKey(cursor))) {
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+
+function DailyBrainBreak({ store, setStore, activeUserId, theme, onBackToBuild }) {
+  const [open, setOpen] = useState(false);
+  const [answer, setAnswer] = useState('');
+  const [showHint, setShowHint] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const today = localDateKey();
+  const dayNumber = Math.floor(new Date(`${today}T00:00:00`).getTime() / 86400000);
+  const puzzle = DAILY_PUZZLES[dayNumber % DAILY_PUZZLES.length];
+  const progress = store.brainBreak?.[activeUserId] || { solvedDates: [] };
+  const solvedDates = progress.solvedDates || [];
+  const solved = solvedDates.includes(today);
+  const streak = puzzleStreak(solvedDates);
+
+  useEffect(() => {
+    setAnswer('');
+    setShowHint(false);
+    setRevealed(false);
+    setFeedback('');
+  }, [activeUserId, today]);
+
+  const checkAnswer = (e) => {
+    e.preventDefault();
+    if (!answer.trim() || solved) return;
+    const normalized = answer.trim().toLowerCase().replace(/[.!?]$/, '');
+    const correct = puzzle.answers.some((value) => value.toLowerCase() === normalized);
+    if (!correct) {
+      setFeedback('Not quite—give it another look. You’ve got this.');
+      return;
+    }
+    setFeedback('You solved it! Nice reset—your builder brain is warmed up. 🎉');
+    setStore((prev) => {
+      const current = prev.brainBreak?.[activeUserId] || { solvedDates: [] };
+      const dates = current.solvedDates || [];
+      return {
+        ...prev,
+        brainBreak: {
+          ...(prev.brainBreak || {}),
+          [activeUserId]: {
+            ...current,
+            solvedDates: dates.includes(today) ? dates : [...dates, today],
+          },
+        },
+      };
+    });
+  };
+
+  return (
+    <section style={{ marginBottom: 16, border: '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-lg)', background: 'var(--color-background-primary)', overflow: 'hidden' }}>
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: 14, border: 'none', background: 'transparent', color: 'var(--color-text-primary)', cursor: 'pointer', textAlign: 'left' }}
+      >
+        <div style={{ width: 34, height: 34, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '50%', background: '#FAEEDA', color: '#633806' }}>
+          <i className="ti ti-puzzle" style={{ fontSize: 18 }} />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13, fontWeight: 800 }}>Daily Brain Break</div>
+          <div style={{ marginTop: 2, fontSize: 11, color: 'var(--color-text-secondary)' }}>
+            {solved ? 'Solved today—nice work!' : `A 2-minute ${puzzle.category.toLowerCase()} reset for your mind`}
+            {streak > 0 && ` · ${streak}-day streak`}
+          </div>
+        </div>
+        {solved && <span aria-label="Solved" style={{ fontSize: 16 }}>✓</span>}
+        <i className={`ti ti-chevron-${open ? 'up' : 'down'}`} style={{ color: 'var(--color-text-secondary)' }} />
+      </button>
+
+      {open && (
+        <div style={{ padding: '0 14px 14px', borderTop: '1px solid var(--color-border-secondary)' }}>
+          <Tag bg={theme.bg} color={theme.fg}>{puzzle.category}</Tag>
+          <p style={{ margin: '12px 0', fontSize: 15, fontWeight: 700, lineHeight: 1.5 }}>{puzzle.question}</p>
+
+          {!solved && !revealed && (
+            <form onSubmit={checkAnswer} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                value={answer}
+                onChange={(e) => { setAnswer(e.target.value); setFeedback(''); }}
+                placeholder="Your answer"
+                aria-label="Puzzle answer"
+                style={{ flex: '1 1 180px', minWidth: 0, padding: '9px 10px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', color: 'var(--color-text-primary)', fontSize: 13 }}
+              />
+              <button type="submit" disabled={!answer.trim()} style={{ padding: '9px 14px', border: 'none', borderRadius: 'var(--border-radius-md)', background: theme.color, color: '#fff', fontWeight: 700, cursor: answer.trim() ? 'pointer' : 'not-allowed', opacity: answer.trim() ? 1 : 0.55 }}>
+                Check
+              </button>
+            </form>
+          )}
+
+          {feedback && <p role="status" style={{ margin: '10px 0 0', color: solved ? '#1D9E75' : '#D85A30', fontSize: 13, fontWeight: 600 }}>{feedback}</p>}
+
+          {!solved && !revealed && (
+            <div style={{ display: 'flex', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
+              <button type="button" onClick={() => setShowHint((value) => !value)} style={{ padding: 0, border: 'none', background: 'none', color: theme.color, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+                {showHint ? 'Hide hint' : 'Need a hint?'}
+              </button>
+              <button type="button" onClick={() => setRevealed(true)} style={{ padding: 0, border: 'none', background: 'none', color: 'var(--color-text-secondary)', cursor: 'pointer', fontSize: 12 }}>
+                Reveal answer
+              </button>
+            </div>
+          )}
+
+          {showHint && !solved && !revealed && (
+            <p style={{ margin: '10px 0 0', padding: 10, borderRadius: 'var(--border-radius-md)', background: 'var(--color-background-secondary)', color: 'var(--color-text-secondary)', fontSize: 12 }}>
+              <strong>Hint:</strong> {puzzle.hint}
+            </p>
+          )}
+
+          {(solved || revealed) && (
+            <div style={{ marginTop: 12, padding: 12, borderRadius: 'var(--border-radius-md)', background: solved ? '#EAF3DE' : 'var(--color-background-secondary)', color: solved ? '#27500A' : 'var(--color-text-primary)', fontSize: 12, lineHeight: 1.5 }}>
+              <strong>{solved ? 'Why it works:' : 'Answer:'}</strong> {puzzle.explanation}
+            </div>
+          )}
+
+          {(solved || revealed) && (
+            <button type="button" onClick={onBackToBuild} style={{ marginTop: 12, padding: '8px 13px', borderRadius: 'var(--border-radius-md)', border: `1px solid ${theme.color}`, background: 'transparent', color: theme.color, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>
+              Back to your build <i className="ti ti-arrow-right" style={{ marginLeft: 4 }} />
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CommitmentWall({ store, setStore, activeUserId }) {
+  const commitments = getWeekCommitments(store);
+  const committed = MEMBERS.filter((m) => commitments[m.id]?.text?.trim()).length;
+  const save = (text) => setStore((prev) => setCommitment(prev, activeUserId, text));
+
+  return (
+    <section style={{ marginBottom: 20 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+        <h3 style={{ fontSize: 15, margin: 0 }}>Commitment wall</h3>
+        <span style={{ fontSize: 12, color: 'var(--color-text-secondary)', fontWeight: 600 }}>{committed} of {MEMBERS.length} committed</span>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10 }}>
+        {MEMBERS.map((m) => {
+          const isYou = m.id === activeUserId;
+          const text = commitments[m.id]?.text || '';
+          const empty = !text.trim();
+          return (
+            <div
+              key={m.id}
+              style={{
+                padding: 12,
+                borderRadius: 'var(--border-radius-md)',
+                border: empty ? '1px dashed var(--color-border-tertiary)' : '1px solid var(--color-border-secondary)',
+                background: empty ? 'transparent' : 'var(--color-background-primary)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <Avatar member={m} size={26} />
+                <span style={{ fontSize: 13, fontWeight: 600 }}>{m.name.split(' ')[0]}</span>
+                {isYou && <Tag bg="#EEEDFE" color="#3C3489">you</Tag>}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginBottom: 4 }}>This week I'm shipping:</div>
+              {isYou ? (
+                <input
+                  value={text}
+                  onChange={(e) => save(e.target.value)}
+                  placeholder="Name your ship…"
+                  style={{ width: '100%', padding: '6px 8px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', color: 'var(--color-text-primary)', fontSize: 13 }}
+                />
+              ) : empty ? (
+                <div style={{ fontSize: 12, fontStyle: 'italic', color: 'var(--color-text-secondary)' }}>— not committed yet —</div>
+              ) : (
+                <div style={{ fontSize: 13, color: 'var(--color-text-primary)' }}>{text}</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function ShipFeed({ store, activeUserId, authUserId, kudos, onKudo }) {
+  const entries = getWeekActivity(store);
+  const reactorId = authUserId || activeUserId;
+  return (
+    <section style={{ marginBottom: 20 }}>
+      <h3 style={{ fontSize: 15, margin: '0 0 4px' }}>Ship feed</h3>
+      <p style={{ fontSize: 12, color: 'var(--color-text-secondary)', margin: '0 0 12px' }}>
+        Live crew activity — ships docking and tasks getting checked off.
+      </p>
+      {entries.length === 0 ? (
+        <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', fontStyle: 'italic' }}>
+          Nothing yet this week. Dock a ship or check off a task to kick it off.
+        </p>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {entries.map((e) => {
+            const member = getMember(e.actorId) || (e.actorName ? {
+              id: e.actorId,
+              name: e.actorName,
+              initials: e.actorInitials || e.actorName.slice(0, 2).toUpperCase(),
+              hue: e.actorHue || '#7F77DD',
+              fg: e.actorFg || '#3C3489',
+            } : null);
+            if (!member) return null;
+            const action = e.type === 'submission' ? 'docked' : 'checked off';
+            const targetId = e.type === 'submission' ? e.itemId : e.id;
+            return (
+              <div key={e.id} style={{ display: 'flex', gap: 10, padding: 12, borderRadius: 'var(--border-radius-md)', background: 'var(--color-background-secondary)', border: '1px solid var(--color-border-secondary)' }}>
+                <Avatar member={member} size={32} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, lineHeight: 1.4 }}>
+                    <span style={{ fontWeight: 600 }}>{member.name.split(' ')[0]}</span>{' '}
+                    <span style={{ color: 'var(--color-text-secondary)' }}>{action}</span>{' '}
+                    <span style={{ fontWeight: 600 }}>{e.itemTitle}</span>{' '}
+                    <span style={{ color: 'var(--color-text-secondary)' }}>· {formatRelative(e.createdAt)}</span>
+                  </div>
+                  <div style={{ marginTop: 8 }}>
+                    <KudosRow kudos={kudos} targetId={targetId} ownerId={e.actorId} activeUserId={reactorId} onToggle={onKudo} />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BoardView({ store, setStore, activeUserId, authUserId, search, profiles, onAvatarClick, onOpenVoting, onCloseVoting, onOpenBuildList }) {
   const theme = getTheme(store.cohortWeekNum);
   const week = getCurrentWeekData(store);
   const subs = getSubmissionsList(week);
@@ -315,6 +633,9 @@ function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarCl
   const hasSubmitted = submittedIds.has(activeUserId);
   const filtered = subs.filter((s) => !search || s.title.toLowerCase().includes(search.toLowerCase()) || s.name.toLowerCase().includes(search.toLowerCase()));
   const avgLabel = getCohortAvgDisplay(store.phase, subs);
+  const kudos = getWeekKudos(store);
+  const kudosActorId = authUserId || activeUserId;
+  const handleKudo = (targetId, kudoKey) => setStore((prev) => toggleKudo(prev, targetId, kudoKey, kudosActorId));
 
   useEffect(() => {
     if (store.phase !== 'submit' || store.aiTips?.[store.currentWeek]) return;
@@ -364,7 +685,8 @@ function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarCl
     };
     setStore((prev) => {
       const wk = { ...prev.weeks[prev.currentWeek], submissions: { ...prev.weeks[prev.currentWeek].submissions, [id]: submission } };
-      return { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
+      const next = { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
+      return appendActivity(next, { type: 'submission', actorId: activeUserId, itemId: id, itemTitle: submission.title });
     });
     setForm({ title: '', desc: '', pr_url: '', live_url: '', github: '' });
     setSubmitting(false);
@@ -390,11 +712,17 @@ function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarCl
         </div>
       </div>
 
+      <DailyTechFact theme={theme} />
+      <DailyBrainBreak store={store} setStore={setStore} activeUserId={activeUserId} theme={theme} onBackToBuild={onOpenBuildList} />
+      <CollectiveProgress subs={subs} theme={theme} />
+
       <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
         <Tag bg="#EAF3DE" color="#27500A">{submittedIds.size} docked</Tag>
         <Tag bg="#FAEEDA" color="#633806">{pending.length} still building</Tag>
         <Tag bg="#EEEDFE" color="#3C3489">Avg {avgLabel}</Tag>
       </div>
+
+      <CommitmentWall store={store} setStore={setStore} activeUserId={activeUserId} />
 
       {store.phase === 'submit' && !hasSubmitted && (
         <form onSubmit={handleSubmit} style={{ marginBottom: 20, padding: 16, border: '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-lg)' }}>
@@ -413,6 +741,8 @@ function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarCl
         </form>
       )}
 
+      {!search && <ShipFeed store={store} activeUserId={activeUserId} authUserId={authUserId} kudos={kudos} onKudo={handleKudo} />}
+
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 14 }}>
         {filtered.map((sub) => (
           <SubmissionCard
@@ -425,6 +755,9 @@ function BoardView({ store, setStore, activeUserId, search, profiles, onAvatarCl
             onToggle={() => setExpanded((e) => ({ ...e, [sub.id]: !e[sub.id] }))}
             searchActive={!!search}
             isWinner={week.winner === sub.userId}
+            phase={store.phase}
+            kudos={kudos}
+            onKudo={handleKudo}
           />
         ))}
       </div>
@@ -713,13 +1046,15 @@ function AdminView({ store, setStore }) {
 }
 
 export default function App() {
+  const { user, profile, loading: authLoading, signOut } = useAuth();
   const [store, setStore] = useState(loadStore);
   const [activeUserId, setActiveUserId] = useState(() => localStorage.getItem(ACTIVE_USER_KEY) || 'u1');
-  const [view, setView] = useState('board');
+  const [view, setView] = useState('projects');
   const [search, setSearch] = useState('');
   const [dismissed, setDismissed] = useState(() => new Set());
   const [presentation, setPresentation] = useState(false);
   const [socialMember, setSocialMember] = useState(null);
+  const [returnBanner, setReturnBanner] = useState(null);
   const mobile = useMobile();
   const theme = getTheme(store.cohortWeekNum);
   const week = getCurrentWeekData(store);
@@ -727,6 +1062,20 @@ export default function App() {
 
   useEffect(() => { saveStore(store); }, [store]);
   useEffect(() => { localStorage.setItem(ACTIVE_USER_KEY, activeUserId); }, [activeUserId]);
+
+  useEffect(() => {
+    const raw = localStorage.getItem(LAST_SEEN_KEY);
+    const lastSeen = raw ? Number(raw) : 0;
+    const { ships, kudos } = countNewSince(store, lastSeen);
+    if (lastSeen && (ships > 0 || kudos > 0)) {
+      const parts = [];
+      if (ships > 0) parts.push(`${ships} ${ships === 1 ? 'crewmate' : 'crewmates'} shipped`);
+      if (kudos > 0) parts.push(`left ${kudos} ${kudos === 1 ? 'kudo' : 'kudos'}`);
+      setReturnBanner(`${parts.join(' and ')} since you were here.`);
+    }
+    localStorage.setItem(LAST_SEEN_KEY, String(Date.now()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleOpenVoting = useCallback(() => setStore((s) => (s.phase === 'submit' ? openVoting(s) : s)), []);
   const handleCloseVoting = useCallback(() => setStore((s) => (s.phase === 'voting' ? closeVoting(s) : s)), []);
@@ -750,6 +1099,18 @@ export default function App() {
       return { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
     });
   };
+
+  if (authLoading) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--color-text-secondary)' }}>
+        Loading ShipVote…
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthScreen />;
+  }
 
   const phaseControls = (
     <>
@@ -794,11 +1155,25 @@ export default function App() {
         onEditSocials={() => setSocialMember(activeMember)}
         onAvatarClick={setSocialMember}
         mobile={mobile}
+        authProfile={profile}
+        onSignOut={() => signOut().catch(() => {})}
       />
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' }}>
+        {returnBanner && (
+          <div style={{ padding: '10px 16px 0' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderRadius: 'var(--border-radius-md)', background: '#EAF3DE', color: '#27500A', border: '1px solid #97C459' }}>
+              <i className="ti ti-sparkles" style={{ fontSize: 18 }} />
+              <span style={{ flex: 1, fontSize: 13 }}>Welcome back — {returnBanner}</span>
+              <button type="button" onClick={() => setReturnBanner(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#27500A', padding: 4, fontSize: 16 }}>
+                <i className="ti ti-x" />
+              </button>
+            </div>
+          </div>
+        )}
         <AnnouncementsBar announcements={store.announcements} dismissed={dismissed} onDismiss={(id) => setDismissed((d) => new Set([...d, id]))} />
         <TopHeader viewName={VIEWS[view]} phase={store.phase} search={search} onSearch={setSearch} phaseControls={phaseControls} onDemo={() => setPresentation(true)} mobile={mobile} />
-        {view === 'board' && <BoardView store={store} setStore={setStore} activeUserId={activeUserId} search={search} profiles={store.memberProfiles} onAvatarClick={setSocialMember} onOpenVoting={handleOpenVoting} onCloseVoting={handleCloseVoting} />}
+        {view === 'projects' && <PmView search={search} setStore={setStore} />}
+        {view === 'board' && <BoardView store={store} setStore={setStore} activeUserId={activeUserId} authUserId={user.id} search={search} profiles={store.memberProfiles} onAvatarClick={setSocialMember} onOpenVoting={handleOpenVoting} onCloseVoting={handleCloseVoting} onOpenBuildList={() => setView('reports')} />}
         {view === 'feedback' && <FeedbackView store={store} setStore={setStore} activeUserId={activeUserId} search={search} profiles={store.memberProfiles} onAvatarClick={setSocialMember} />}
         {view === 'leaderboard' && <LeaderboardView store={store} search={search} profiles={store.memberProfiles} onAvatarClick={setSocialMember} />}
         {view === 'reports' && <ReportsView store={store} setStore={setStore} activeUserId={activeUserId} search={search} />}
