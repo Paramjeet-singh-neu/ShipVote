@@ -169,6 +169,71 @@ export function AnnouncementsBar({ announcements, dismissed, onDismiss }) {
   );
 }
 
+export function Celebration({ message, onDone }) {
+  const [burst, setBurst] = useState(false);
+  const colors = ['#7F77DD', '#1D9E75', '#EF9F27', '#D85A30', '#378ADD', '#ED93B1'];
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setBurst(true));
+    const timer = setTimeout(onDone, 2600);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [onDone]);
+
+  return (
+    <div aria-live="polite" style={{ position: 'fixed', inset: 0, zIndex: 300, pointerEvents: 'none', overflow: 'hidden' }}>
+      {Array.from({ length: 22 }, (_, i) => {
+        const angle = (i / 22) * Math.PI * 2;
+        const distance = 90 + (i % 5) * 24;
+        const x = Math.cos(angle) * distance;
+        const y = Math.sin(angle) * distance + 70;
+        return (
+          <span
+            key={i}
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: '46%',
+              width: i % 3 === 0 ? 10 : 7,
+              height: i % 3 === 0 ? 5 : 9,
+              borderRadius: i % 2 ? '50%' : 2,
+              background: colors[i % colors.length],
+              opacity: burst ? 0 : 1,
+              transform: burst
+                ? `translate(${x}px, ${y}px) rotate(${i * 47}deg)`
+                : 'translate(0, 0) rotate(0deg)',
+              transition: `transform ${900 + (i % 4) * 120}ms cubic-bezier(.18,.8,.25,1), opacity 1.5s ease ${350 + (i % 3) * 80}ms`,
+            }}
+          />
+        );
+      })}
+      <div
+        style={{
+          position: 'absolute',
+          left: '50%',
+          top: 24,
+          transform: burst ? 'translate(-50%, 0)' : 'translate(-50%, -20px)',
+          opacity: burst ? 1 : 0,
+          transition: 'transform 250ms ease, opacity 250ms ease',
+          maxWidth: 'calc(100vw - 32px)',
+          padding: '11px 18px',
+          borderRadius: 99,
+          background: '#1D9E75',
+          color: '#fff',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
+          fontSize: 14,
+          fontWeight: 800,
+          textAlign: 'center',
+        }}
+      >
+        {message}
+      </div>
+    </div>
+  );
+}
+
 export function KudosRow({ kudos, targetId, ownerId, activeUserId, onToggle }) {
   const data = (kudos && kudos[targetId]) || {};
   const isOwn = ownerId === activeUserId;
@@ -219,7 +284,7 @@ export function PhaseBadge({ phase, small }) {
   );
 }
 
-export function TopHeader({ viewName, phase, search, onSearch, phaseControls, onDemo, mobile }) {
+export function TopHeader({ viewName, phase, search, onSearch, phaseControls, onDemo, mobile, colorMode, onToggleTheme }) {
   return (
     <div style={{ display: 'flex', flexDirection: mobile ? 'column' : 'row', alignItems: mobile ? 'stretch' : 'center', justifyContent: 'space-between', gap: mobile ? 10 : 0, padding: '10px 16px', borderBottom: '1px solid var(--color-border-secondary)', background: 'var(--color-background-primary)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -234,6 +299,15 @@ export function TopHeader({ viewName, phase, search, onSearch, phaseControls, on
           style={{ padding: '6px 12px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', color: 'var(--color-text-primary)', fontSize: 13, width: mobile ? '100%' : 180 }}
         />
         {phaseControls}
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          title={`Switch to ${colorMode === 'dark' ? 'light' : 'dark'} mode`}
+          aria-label={`Switch to ${colorMode === 'dark' ? 'light' : 'dark'} mode`}
+          style={{ width: 34, height: 32, flexShrink: 0, borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', color: 'var(--color-text-primary)', cursor: 'pointer', fontSize: 16 }}
+        >
+          <i className={`ti ti-${colorMode === 'dark' ? 'sun' : 'moon'}`} />
+        </button>
         <button type="button" onClick={onDemo} style={{ padding: '6px 14px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
           <i className="ti ti-presentation" style={{ marginRight: 4 }} />
           Demo

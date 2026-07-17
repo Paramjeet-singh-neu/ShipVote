@@ -20,7 +20,7 @@ const STATUS_COLORS = {
   done: { bg: '#EAF3DE', fg: '#27500A' },
 };
 
-export default function PmView({ search = '', setStore }) {
+export default function PmView({ search = '', setStore, onCelebrate }) {
   const { user, profile } = useAuth();
   const [profiles, setProfiles] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -73,6 +73,10 @@ export default function PmView({ search = '', setStore }) {
   const profileMap = useMemo(() => Object.fromEntries(profiles.map((p) => [p.id, p])), [profiles]);
   const activeProjects = projects.filter((p) => !p.archived);
   const archivedProjects = projects.filter((p) => p.archived);
+  const fullyShippedProjects = activeProjects.filter((project) => {
+    const projectTasks = tasks.filter((task) => task.project_id === project.id);
+    return projectTasks.length > 0 && projectTasks.every((task) => task.status === 'done');
+  });
 
   const filteredTasks = tasks.filter((t) => {
     if (filterProject !== 'all' && t.project_id !== filterProject) return false;
@@ -175,6 +179,17 @@ export default function PmView({ search = '', setStore }) {
           itemTitle: existing.title,
         }));
       }
+      if (patch.status === 'done' && existing && existing.status !== 'done') {
+        const project = projects.find((item) => item.id === existing.project_id);
+        const projectTasks = tasks.filter((task) => task.project_id === existing.project_id);
+        const completesProject = projectTasks.length > 0
+          && projectTasks.every((task) => task.id === taskId || task.status === 'done');
+        onCelebrate?.(
+          completesProject
+            ? `Full project shipped! ${project?.name || 'The crew'} is complete 🎉`
+            : 'Nice ship! Task completed 🚀',
+        );
+      }
       await refresh();
     } catch (err) {
       setError(err.message || 'Could not update task');
@@ -207,6 +222,16 @@ export default function PmView({ search = '', setStore }) {
         </div>
       )}
 
+      {fullyShippedProjects.map((project) => (
+        <div key={project.id} style={{ marginBottom: 14, padding: '12px 14px', borderRadius: 'var(--border-radius-lg)', background: 'linear-gradient(135deg, #EAF3DE, var(--color-background-primary))', color: '#27500A', border: '1px solid #97C459', display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 22 }}>🎉</span>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 800 }}>Full project shipped!</div>
+            <div style={{ marginTop: 2, fontSize: 12 }}>{project.name} is 100% done. That’s a crew win.</div>
+          </div>
+        </div>
+      ))}
+
       <section style={{ marginBottom: 22, padding: 14, border: '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-lg)' }}>
         <h3 style={{ margin: '0 0 10px', fontSize: 15 }}>{editingProjectId ? 'Edit project' : 'Create project'}</h3>
         <form onSubmit={saveProject} style={{ display: 'grid', gap: 8 }}>
@@ -237,10 +262,12 @@ export default function PmView({ search = '', setStore }) {
               const count = tasks.filter((t) => t.project_id === project.id).length;
               const done = tasks.filter((t) => t.project_id === project.id && t.status === 'done').length;
               return (
-                <div key={project.id} style={{ padding: 12, border: '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-md)' }}>
+                <div key={project.id} style={{ padding: 12, border: done === count && count > 0 ? '2px solid #97C459' : '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-md)', background: done === count && count > 0 ? '#EAF3DE22' : 'transparent' }}>
                   <div style={{ fontWeight: 700, marginBottom: 4 }}>{project.name}</div>
                   <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', minHeight: 34 }}>{project.description || 'No description'}</div>
-                  <div style={{ margin: '8px 0', fontSize: 12 }}>{done}/{count} tasks done</div>
+                  <div style={{ margin: '8px 0', fontSize: 12, color: done === count && count > 0 ? '#1D9E75' : 'inherit', fontWeight: done === count && count > 0 ? 700 : 400 }}>
+                    {done === count && count > 0 ? `Full project shipped 🎉 · ${done}/${count} done` : `${done}/${count} tasks done`}
+                  </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <button type="button" onClick={() => { setEditingProjectId(project.id); setProjectForm({ name: project.name, description: project.description || '' }); }} style={{ padding: '5px 10px', borderRadius: 99, border: '1px solid var(--color-border-secondary)', background: 'transparent', cursor: 'pointer', fontSize: 11 }}>Edit</button>
                     <button type="button" onClick={() => archiveProject(project, true)} style={{ padding: '5px 10px', borderRadius: 99, border: '1px solid var(--color-border-secondary)', background: 'transparent', cursor: 'pointer', fontSize: 11 }}>Archive</button>

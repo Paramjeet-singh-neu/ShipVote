@@ -56,6 +56,7 @@ import {
   SubmissionCard,
   ProjectLinks,
   KudosRow,
+  Celebration,
 } from './components.jsx';
 import ReportsView from './ReportsView.jsx';
 import AuthScreen from './AuthScreen.jsx';
@@ -71,6 +72,25 @@ const VIEW_ICONS = {
   leaderboard: 'trophy',
   reports: 'chart-bar',
   admin: 'settings',
+};
+
+const COLOR_MODES = {
+  light: {
+    '--color-background-primary': '#ffffff',
+    '--color-background-secondary': '#f5f5f4',
+    '--color-text-primary': '#1a1a1a',
+    '--color-text-secondary': '#6b6b6b',
+    '--color-border-secondary': '#e5e5e5',
+    '--color-border-tertiary': '#d4d4d4',
+  },
+  dark: {
+    '--color-background-primary': '#1a1a1a',
+    '--color-background-secondary': '#262626',
+    '--color-text-primary': '#f5f5f4',
+    '--color-text-secondary': '#a3a3a3',
+    '--color-border-secondary': '#404040',
+    '--color-border-tertiary': '#525252',
+  },
 };
 
 function useMobile() {
@@ -399,6 +419,9 @@ function DailyBrainBreak({ store, setStore, activeUserId, theme, onBackToBuild }
   const [showHint, setShowHint] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [timerSeconds, setTimerSeconds] = useState(60);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [copied, setCopied] = useState(false);
   const today = localDateKey();
   const dayNumber = Math.floor(new Date(`${today}T00:00:00`).getTime() / 86400000);
   const puzzle = DAILY_PUZZLES[dayNumber % DAILY_PUZZLES.length];
@@ -412,7 +435,24 @@ function DailyBrainBreak({ store, setStore, activeUserId, theme, onBackToBuild }
     setShowHint(false);
     setRevealed(false);
     setFeedback('');
+    setTimerSeconds(60);
+    setTimerRunning(false);
+    setCopied(false);
   }, [activeUserId, today]);
+
+  useEffect(() => {
+    if (!timerRunning) return undefined;
+    const timer = setInterval(() => {
+      setTimerSeconds((seconds) => {
+        if (seconds <= 1) {
+          setTimerRunning(false);
+          return 0;
+        }
+        return seconds - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [timerRunning]);
 
   const checkAnswer = (e) => {
     e.preventDefault();
@@ -440,6 +480,18 @@ function DailyBrainBreak({ store, setStore, activeUserId, theme, onBackToBuild }
     });
   };
 
+  const shareWin = async () => {
+    const nextStreak = solved ? streak : Math.max(1, streak);
+    const line = `I solved today’s ShipVote Brain Break 🔥 ${nextStreak}-day streak. Clear mind, back to building!`;
+    try {
+      await navigator.clipboard.writeText(line);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
   return (
     <section style={{ marginBottom: 16, border: '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-lg)', background: 'var(--color-background-primary)', overflow: 'hidden' }}>
       <button
@@ -455,7 +507,7 @@ function DailyBrainBreak({ store, setStore, activeUserId, theme, onBackToBuild }
           <div style={{ fontSize: 13, fontWeight: 800 }}>Daily Brain Break</div>
           <div style={{ marginTop: 2, fontSize: 11, color: 'var(--color-text-secondary)' }}>
             {solved ? 'Solved today—nice work!' : `A 2-minute ${puzzle.category.toLowerCase()} reset for your mind`}
-            {streak > 0 && ` · ${streak}-day streak`}
+            {streak > 0 && ` · 🔥 ${streak}-day streak`}
           </div>
         </div>
         {solved && <span aria-label="Solved" style={{ fontSize: 16 }}>✓</span>}
@@ -466,6 +518,30 @@ function DailyBrainBreak({ store, setStore, activeUserId, theme, onBackToBuild }
         <div style={{ padding: '0 14px 14px', borderTop: '1px solid var(--color-border-secondary)' }}>
           <Tag bg={theme.bg} color={theme.fg}>{puzzle.category}</Tag>
           <p style={{ margin: '12px 0', fontSize: 15, fontWeight: 700, lineHeight: 1.5 }}>{puzzle.question}</p>
+
+          <div style={{ marginBottom: 12, padding: 10, borderRadius: 'var(--border-radius-md)', background: 'var(--color-background-secondary)', border: '1px solid var(--color-border-secondary)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <span style={{ minWidth: 42, fontSize: 18, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: timerSeconds === 0 ? '#1D9E75' : 'var(--color-text-primary)' }}>
+                {timerSeconds}s
+              </span>
+              <div style={{ flex: '1 1 120px', height: 5, borderRadius: 99, background: 'var(--color-border-secondary)', overflow: 'hidden' }}>
+                <div style={{ width: `${(timerSeconds / 60) * 100}%`, height: '100%', borderRadius: 99, background: timerSeconds === 0 ? '#1D9E75' : theme.color, transition: 'width 1s linear' }} />
+              </div>
+              {timerSeconds > 0 && (
+                <button type="button" onClick={() => setTimerRunning((running) => !running)} style={{ padding: '5px 10px', borderRadius: 99, border: `1px solid ${theme.color}`, background: timerRunning ? theme.bg : theme.color, color: timerRunning ? theme.fg : '#fff', cursor: 'pointer', fontSize: 11, fontWeight: 700 }}>
+                  {timerRunning ? 'Pause' : timerSeconds === 60 ? 'Start 60s reset' : 'Resume'}
+                </button>
+              )}
+              {timerSeconds < 60 && (
+                <button type="button" onClick={() => { setTimerRunning(false); setTimerSeconds(60); }} style={{ padding: '5px 8px', border: 'none', background: 'none', color: 'var(--color-text-secondary)', cursor: 'pointer', fontSize: 11 }}>
+                  Reset
+                </button>
+              )}
+            </div>
+            {timerSeconds === 0 && (
+              <div style={{ marginTop: 7, color: '#1D9E75', fontSize: 12, fontWeight: 700 }}>Reset complete. Take that clear head into the puzzle—or your next task. ✨</div>
+            )}
+          </div>
 
           {!solved && !revealed && (
             <form onSubmit={checkAnswer} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -508,9 +584,17 @@ function DailyBrainBreak({ store, setStore, activeUserId, theme, onBackToBuild }
           )}
 
           {(solved || revealed) && (
-            <button type="button" onClick={onBackToBuild} style={{ marginTop: 12, padding: '8px 13px', borderRadius: 'var(--border-radius-md)', border: `1px solid ${theme.color}`, background: 'transparent', color: theme.color, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>
-              Back to your build <i className="ti ti-arrow-right" style={{ marginLeft: 4 }} />
-            </button>
+            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+              {solved && (
+                <button type="button" onClick={shareWin} style={{ padding: '8px 13px', borderRadius: 'var(--border-radius-md)', border: '1px solid #97C459', background: '#EAF3DE', color: '#27500A', cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>
+                  <i className="ti ti-share-2" style={{ marginRight: 4 }} />
+                  {copied ? 'Win copied!' : 'Share your win'}
+                </button>
+              )}
+              <button type="button" onClick={onBackToBuild} style={{ padding: '8px 13px', borderRadius: 'var(--border-radius-md)', border: `1px solid ${theme.color}`, background: 'transparent', color: theme.color, cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>
+                Back to your build <i className="ti ti-arrow-right" style={{ marginLeft: 4 }} />
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -619,7 +703,7 @@ function ShipFeed({ store, activeUserId, authUserId, kudos, onKudo }) {
   );
 }
 
-function BoardView({ store, setStore, activeUserId, authUserId, search, profiles, onAvatarClick, onOpenVoting, onCloseVoting, onOpenBuildList }) {
+function BoardView({ store, setStore, activeUserId, authUserId, search, profiles, onAvatarClick, onOpenVoting, onCloseVoting, onOpenBuildList, onCelebrate }) {
   const theme = getTheme(store.cohortWeekNum);
   const week = getCurrentWeekData(store);
   const subs = getSubmissionsList(week);
@@ -688,6 +772,7 @@ function BoardView({ store, setStore, activeUserId, authUserId, search, profiles
       const next = { ...prev, weeks: { ...prev.weeks, [prev.currentWeek]: wk } };
       return appendActivity(next, { type: 'submission', actorId: activeUserId, itemId: id, itemTitle: submission.title });
     });
+    onCelebrate?.('Nice ship! Your project is docked 🚀');
     setForm({ title: '', desc: '', pr_url: '', live_url: '', github: '' });
     setSubmitting(false);
   };
@@ -1055,6 +1140,11 @@ export default function App() {
   const [presentation, setPresentation] = useState(false);
   const [socialMember, setSocialMember] = useState(null);
   const [returnBanner, setReturnBanner] = useState(null);
+  const [celebration, setCelebration] = useState(null);
+  const [colorMode, setColorMode] = useState(() => (
+    localStorage.getItem('shipvote_color_mode')
+    || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+  ));
   const mobile = useMobile();
   const theme = getTheme(store.cohortWeekNum);
   const week = getCurrentWeekData(store);
@@ -1062,6 +1152,12 @@ export default function App() {
 
   useEffect(() => { saveStore(store); }, [store]);
   useEffect(() => { localStorage.setItem(ACTIVE_USER_KEY, activeUserId); }, [activeUserId]);
+  useEffect(() => {
+    const root = document.documentElement;
+    Object.entries(COLOR_MODES[colorMode]).forEach(([name, value]) => root.style.setProperty(name, value));
+    root.style.colorScheme = colorMode;
+    localStorage.setItem('shipvote_color_mode', colorMode);
+  }, [colorMode]);
 
   useEffect(() => {
     const raw = localStorage.getItem(LAST_SEEN_KEY);
@@ -1171,9 +1267,9 @@ export default function App() {
           </div>
         )}
         <AnnouncementsBar announcements={store.announcements} dismissed={dismissed} onDismiss={(id) => setDismissed((d) => new Set([...d, id]))} />
-        <TopHeader viewName={VIEWS[view]} phase={store.phase} search={search} onSearch={setSearch} phaseControls={phaseControls} onDemo={() => setPresentation(true)} mobile={mobile} />
-        {view === 'projects' && <PmView search={search} setStore={setStore} />}
-        {view === 'board' && <BoardView store={store} setStore={setStore} activeUserId={activeUserId} authUserId={user.id} search={search} profiles={store.memberProfiles} onAvatarClick={setSocialMember} onOpenVoting={handleOpenVoting} onCloseVoting={handleCloseVoting} onOpenBuildList={() => setView('reports')} />}
+        <TopHeader viewName={VIEWS[view]} phase={store.phase} search={search} onSearch={setSearch} phaseControls={phaseControls} onDemo={() => setPresentation(true)} mobile={mobile} colorMode={colorMode} onToggleTheme={() => setColorMode((mode) => (mode === 'dark' ? 'light' : 'dark'))} />
+        {view === 'projects' && <PmView search={search} setStore={setStore} onCelebrate={(message) => setCelebration({ id: Date.now(), message })} />}
+        {view === 'board' && <BoardView store={store} setStore={setStore} activeUserId={activeUserId} authUserId={user.id} search={search} profiles={store.memberProfiles} onAvatarClick={setSocialMember} onOpenVoting={handleOpenVoting} onCloseVoting={handleCloseVoting} onOpenBuildList={() => setView('reports')} onCelebrate={(message) => setCelebration({ id: Date.now(), message })} />}
         {view === 'feedback' && <FeedbackView store={store} setStore={setStore} activeUserId={activeUserId} search={search} profiles={store.memberProfiles} onAvatarClick={setSocialMember} />}
         {view === 'leaderboard' && <LeaderboardView store={store} search={search} profiles={store.memberProfiles} onAvatarClick={setSocialMember} />}
         {view === 'reports' && <ReportsView store={store} setStore={setStore} activeUserId={activeUserId} search={search} />}
@@ -1204,6 +1300,9 @@ export default function App() {
             setSocialMember(null);
           }}
         />
+      )}
+      {celebration && (
+        <Celebration key={celebration.id} message={celebration.message} onDone={() => setCelebration(null)} />
       )}
     </div>
   );
