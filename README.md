@@ -2,7 +2,7 @@
 
 A **cohort project-management platform** for the Hult Summer Pilot (Week 1). ShipVote combines a shared Supabase-backed PM baseline (accounts, projects, tasks, assignments, status workflows) with a motivation layer that makes progress visible and celebrating ships feel good.
 
-**Live demo:** [https://ship-vote-three.vercel.app/](https://ship-vote-three.vercel.app/)  
+**Live demo:** [https://ship-vote-rosy.vercel.app/](https://ship-vote-rosy.vercel.app/)  
 **Repository:** [https://github.com/Paramjeet-singh-neu/ShipVote](https://github.com/Paramjeet-singh-neu/ShipVote)
 
 ---
