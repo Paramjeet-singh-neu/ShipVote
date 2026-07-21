@@ -172,15 +172,17 @@ export function AnnouncementsBar({ announcements, dismissed, onDismiss }) {
 export function Celebration({ message, onDone }) {
   const [burst, setBurst] = useState(false);
   const colors = ['#7F77DD', '#1D9E75', '#EF9F27', '#D85A30', '#378ADD', '#ED93B1'];
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => setBurst(true));
-    const timer = setTimeout(onDone, 2600);
+    const timer = setTimeout(() => onDoneRef.current?.(), 2600);
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [onDone]);
+  }, []);
 
   return (
     <div aria-live="polite" style={{ position: 'fixed', inset: 0, zIndex: 300, pointerEvents: 'none', overflow: 'hidden' }}>
@@ -284,12 +286,24 @@ export function PhaseBadge({ phase, small }) {
   );
 }
 
-export function TopHeader({ viewName, phase, search, onSearch, phaseControls, onDemo, mobile, colorMode, onToggleTheme }) {
+export function TopHeader({ viewName, phase, search, onSearch, phaseControls, onDemo, mobile, colorMode, onToggleTheme, authProfile, onSignOut }) {
   return (
     <div style={{ display: 'flex', flexDirection: mobile ? 'column' : 'row', alignItems: mobile ? 'stretch' : 'center', justifyContent: 'space-between', gap: mobile ? 10 : 0, padding: '10px 16px', borderBottom: '1px solid var(--color-border-secondary)', background: 'var(--color-background-primary)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span style={{ fontWeight: 700, fontSize: 15 }}>{viewName}</span>
-        <PhaseBadge phase={phase} small />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontWeight: 700, fontSize: 15 }}>{viewName}</span>
+          <PhaseBadge phase={phase} small />
+        </div>
+        {mobile && authProfile && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, maxWidth: 100, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {authProfile.display_name}
+            </span>
+            <button type="button" onClick={onSignOut} style={{ padding: '4px 8px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', cursor: 'pointer', fontSize: 11 }}>
+              Sign out
+            </button>
+          </div>
+        )}
       </div>
       <div style={{ display: 'flex', flexDirection: mobile ? 'column' : 'row', alignItems: 'center', gap: 8, flex: mobile ? undefined : 1, justifyContent: 'flex-end' }}>
         <input

@@ -103,6 +103,12 @@ create policy "profiles_select_authenticated"
   to authenticated
   using (true);
 
+drop policy if exists "profiles_insert_own" on public.profiles;
+create policy "profiles_insert_own"
+  on public.profiles for insert
+  to authenticated
+  with check (auth.uid() = id);
+
 drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own"
   on public.profiles for update
@@ -122,6 +128,8 @@ create policy "projects_insert_authenticated"
   to authenticated
   with check (auth.uid() = owner_id);
 
+-- Shared cohort workspace: any signed-in member can edit projects/tasks.
+-- Delete stays limited to creator or assignee.
 drop policy if exists "projects_update_authenticated" on public.projects;
 create policy "projects_update_authenticated"
   on public.projects for update
@@ -153,3 +161,20 @@ create policy "tasks_delete_authenticated"
   on public.tasks for delete
   to authenticated
   using (auth.uid() = created_by or auth.uid() = assignee_id);
+
+-- Enable realtime so the Projects view can sync across browsers
+do $$
+begin
+  begin
+    alter publication supabase_realtime add table public.projects;
+  exception when duplicate_object then null;
+  end;
+  begin
+    alter publication supabase_realtime add table public.tasks;
+  exception when duplicate_object then null;
+  end;
+  begin
+    alter publication supabase_realtime add table public.profiles;
+  exception when duplicate_object then null;
+  end;
+end $$;

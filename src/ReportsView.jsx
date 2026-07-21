@@ -307,9 +307,10 @@ function BuildList({ store, setStore, activeUserId, search, onWin }) {
 
   return (
     <section style={{ marginBottom: 28 }}>
-      <h3 style={{ fontSize: 15, margin: '0 0 4px' }}>Your build list</h3>
+      <h3 style={{ fontSize: 15, margin: '0 0 4px' }}>Personal scratchpad</h3>
       <p style={{ fontSize: 12, color: 'var(--color-text-secondary)', margin: '0 0 12px' }}>
-        {member.name}{sub ? ` · shipping "${sub.title}"` : ' · sketch your ship on the Board when ready'}
+        Local to this browser for {member.name} — shared cohort work lives under Projects.
+        {sub ? ` · shipping "${sub.title}"` : ' · sketch your ship on the Board when ready'}
         {total > 0 && ` · ${progress}% of your list cleared`}
       </p>
       {total > 0 && (

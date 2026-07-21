@@ -31,10 +31,15 @@ export default function AuthScreen() {
         await signIn({ email, password });
       } else {
         await signUp({ email, password, displayName: displayName.trim() || email.split('@')[0] });
-        setInfo('Account created. If email confirmation is enabled, check your inbox — otherwise you are signed in.');
+        setInfo('Welcome aboard — you are signed in.');
       }
     } catch (err) {
-      setError(err.message || 'Authentication failed');
+      if (err.code === 'EMAIL_CONFIRM_REQUIRED') {
+        setMode('signin');
+        setInfo(err.message);
+      } else {
+        setError(err.message || 'Authentication failed');
+      }
     } finally {
       setBusy(false);
     }
@@ -58,7 +63,7 @@ export default function AuthScreen() {
       <div style={{ width: '100%', maxWidth: 420, padding: 24, borderRadius: 'var(--border-radius-lg)', border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-primary)' }}>
         <div style={{ fontWeight: 800, fontSize: 22, marginBottom: 4 }}>ShipVote</div>
         <p style={{ marginTop: 0, color: 'var(--color-text-secondary)', fontSize: 13, lineHeight: 1.5 }}>
-          Cohort project management — sign in to track projects, tasks, and keep the crew shipping.
+          Shared cohort PM — sign up, create projects, assign tasks, and keep the crew shipping together.
         </p>
 
         <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
@@ -104,7 +109,7 @@ export default function AuthScreen() {
         </form>
 
         {(error || info) && (
-          <p style={{ marginBottom: 0, marginTop: 12, fontSize: 13, color: error ? '#D85A30' : '#27500A' }}>
+          <p style={{ marginBottom: 0, marginTop: 12, fontSize: 13, color: error ? '#D85A30' : '#27500A', lineHeight: 1.45 }}>
             {error || info}
           </p>
         )}

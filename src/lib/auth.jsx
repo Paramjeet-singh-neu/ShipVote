@@ -3,23 +3,56 @@ import { supabase, supabaseConfigured } from './supabase.js';
 
 const AuthContext = createContext(null);
 
+async function ensureProfile(user, displayName) {
+  if (!supabase || !user) return null;
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (data) return data;
+
+    const name = displayName
+      || user.user_metadata?.display_name
+      || user.email?.split('@')[0]
+      || 'builder';
+    const base = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '') || 'builder';
+    const username = `${base.slice(0, 24)}${user.id.replace(/-/g, '').slice(0, 6)}`;
+
+    // Trigger may lag; upsert is best-effort (needs profiles_insert_own RLS).
+    await supabase.from('profiles').upsert({
+      id: user.id,
+      email: user.email || `${user.id}@shipvote.local`,
+      display_name: name,
+      username,
+    }, { onConflict: 'id' });
+
+    await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+  }
+
+  const { data: fallback } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', user.id)
+    .maybeSingle();
+  return fallback;
+}
+
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const loadProfile = async (userId) => {
-    if (!supabase || !userId) {
+  const loadProfile = async (user, displayName) => {
+    if (!user) {
       setProfile(null);
       return null;
     }
-    const { data, error: profileError } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle();
-    if (profileError) throw profileError;
+    const data = await ensureProfile(user, displayName);
     setProfile(data);
     return data;
   };
@@ -35,7 +68,7 @@ export function AuthProvider({ children }) {
       if (!mounted) return;
       setSession(data.session || null);
       try {
-        if (data.session?.user) await loadProfile(data.session.user.id);
+        if (data.session?.user) await loadProfile(data.session.user);
       } catch (err) {
         setError(err.message || 'Failed to load profile');
       } finally {
@@ -46,7 +79,7 @@ export function AuthProvider({ children }) {
     const { data: sub } = supabase.auth.onAuthStateChange(async (_event, nextSession) => {
       setSession(nextSession);
       try {
-        if (nextSession?.user) await loadProfile(nextSession.user.id);
+        if (nextSession?.user) await loadProfile(nextSession.user);
         else setProfile(null);
       } catch (err) {
         setError(err.message || 'Failed to load profile');
@@ -67,7 +100,7 @@ export function AuthProvider({ children }) {
     loading,
     error,
     setError,
-    refreshProfile: () => (session?.user ? loadProfile(session.user.id) : Promise.resolve(null)),
+    refreshProfile: () => (session?.user ? loadProfile(session.user) : Promise.resolve(null)),
     async signUp({ email, password, displayName }) {
       setError('');
       const { data, error: signUpError } = await supabase.auth.signUp({
@@ -76,14 +109,19 @@ export function AuthProvider({ children }) {
         options: { data: { display_name: displayName } },
       });
       if (signUpError) throw signUpError;
-      if (data.user) await loadProfile(data.user.id);
+      if (!data.session) {
+        const err = new Error('Account created, but email confirmation is still enabled in Supabase. Disable Confirm email under Authentication → Providers → Email, then sign in.');
+        err.code = 'EMAIL_CONFIRM_REQUIRED';
+        throw err;
+      }
+      if (data.user) await loadProfile(data.user, displayName);
       return data;
     },
     async signIn({ email, password }) {
       setError('');
       const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
       if (signInError) throw signInError;
-      if (data.user) await loadProfile(data.user.id);
+      if (data.user) await loadProfile(data.user);
       return data;
     },
     async signOut() {

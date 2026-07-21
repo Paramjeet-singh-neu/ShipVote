@@ -35,7 +35,8 @@ Never commit secret/service_role keys.
 ## Database setup
 
 1. Run `supabase/schema.sql` in the Supabase SQL Editor
-2. Auth → Providers → Email → disable **Confirm email** for frictionless reviewer signup
+2. If upgrading an existing DB, also run `supabase/patch_production.sql`
+3. Auth → Providers → Email → disable **Confirm email** for frictionless reviewer signup
 
 ## Commands
 
@@ -49,11 +50,12 @@ npm run lint
 ## Architecture notes
 
 - `src/lib/supabase.js` — Supabase client
-- `src/lib/auth.jsx` — session + profile context
-- `src/PmView.jsx` — projects/tasks baseline
+- `src/lib/auth.jsx` — session + profile context (retries/upserts profile after signup)
+- `src/PmView.jsx` — projects/tasks baseline with live refresh + onboarding
 - `src/App.jsx` — Board, Feedback, Leaderboard, Admin, motivation surfaces
 - `src/ReportsView.jsx` — Ship Room
 - Completing a shared task (`status = done`) appends a Ship Feed activity entry
+- Board demo personas are localStorage-only and labeled separately from auth identity
 
 ## Agent working rules
 

@@ -64,6 +64,7 @@ import PmView from './PmView.jsx';
 import { useAuth } from './lib/auth.jsx';
 
 const VIEWS = { projects: 'Projects', board: 'Board', feedback: 'Feedback', leaderboard: 'Leaderboard', reports: 'Ship Room', admin: 'Admin' };
+const MOBILE_VIEW_LABELS = { projects: 'PM', board: 'Board', feedback: 'Vote', leaderboard: 'Ranks', reports: 'Room', admin: 'Admin' };
 
 const VIEW_ICONS = {
   projects: 'list-check',
@@ -204,7 +205,10 @@ function Sidebar({
       </div>
 
       <div style={{ padding: '12px 14px', borderTop: '1px solid var(--color-border-secondary)' }}>
-        <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginBottom: 8 }}>Demo crew (Board personas)</div>
+        <div style={{ fontSize: 11, color: 'var(--color-text-secondary)', marginBottom: 4 }}>Demo crew (Board personas only)</div>
+        <div style={{ fontSize: 10, color: 'var(--color-text-secondary)', marginBottom: 8, lineHeight: 1.4 }}>
+          Not real accounts — for Friday Demo ships/votes. Shared PM uses your signed-in identity.
+        </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {MEMBERS.map((m) => (
             <Avatar
@@ -779,6 +783,9 @@ function BoardView({ store, setStore, activeUserId, authUserId, search, profiles
 
   return (
     <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
+      <div style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.45 }}>
+        Motivation layer (commitments, ships, kudos) is stored in this browser. Shared projects & tasks live in Supabase under your signed-in account.
+      </div>
       <div style={{ padding: 20, borderRadius: 'var(--border-radius-lg)', background: theme.bg, color: theme.fg, marginBottom: 16, border: `1px solid ${theme.color}33` }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
           <i className={`ti ${theme.icon}`} style={{ fontSize: 20 }} />
@@ -1267,7 +1274,7 @@ export default function App() {
           </div>
         )}
         <AnnouncementsBar announcements={store.announcements} dismissed={dismissed} onDismiss={(id) => setDismissed((d) => new Set([...d, id]))} />
-        <TopHeader viewName={VIEWS[view]} phase={store.phase} search={search} onSearch={setSearch} phaseControls={phaseControls} onDemo={() => setPresentation(true)} mobile={mobile} colorMode={colorMode} onToggleTheme={() => setColorMode((mode) => (mode === 'dark' ? 'light' : 'dark'))} />
+        <TopHeader viewName={VIEWS[view]} phase={store.phase} search={search} onSearch={setSearch} phaseControls={phaseControls} onDemo={() => setPresentation(true)} mobile={mobile} colorMode={colorMode} onToggleTheme={() => setColorMode((mode) => (mode === 'dark' ? 'light' : 'dark'))} authProfile={profile} onSignOut={() => signOut().catch(() => {})} />
         {view === 'projects' && <PmView search={search} setStore={setStore} onCelebrate={(message) => setCelebration({ id: Date.now(), message })} />}
         {view === 'board' && <BoardView store={store} setStore={setStore} activeUserId={activeUserId} authUserId={user.id} search={search} profiles={store.memberProfiles} onAvatarClick={setSocialMember} onOpenVoting={handleOpenVoting} onCloseVoting={handleCloseVoting} onOpenBuildList={() => setView('reports')} onCelebrate={(message) => setCelebration({ id: Date.now(), message })} />}
         {view === 'feedback' && <FeedbackView store={store} setStore={setStore} activeUserId={activeUserId} search={search} profiles={store.memberProfiles} onAvatarClick={setSocialMember} />}
@@ -1278,10 +1285,10 @@ export default function App() {
 
       {mobile && (
         <nav style={{ position: 'fixed', bottom: 0, left: 0, right: 0, height: 56, display: 'flex', background: 'var(--color-background-primary)', borderTop: '1px solid var(--color-border-secondary)', zIndex: 50 }}>
-          {Object.entries(VIEWS).map(([k, label]) => (
+          {Object.entries(VIEWS).map(([k]) => (
             <button key={k} type="button" onClick={() => setView(k)} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, border: 'none', background: 'transparent', color: view === k ? theme.color : 'var(--color-text-secondary)', fontSize: 10, cursor: 'pointer' }}>
               <i className={`ti ti-${VIEW_ICONS[k]}`} style={{ fontSize: 20 }} />
-              {label}
+              {MOBILE_VIEW_LABELS[k]}
             </button>
           ))}
         </nav>

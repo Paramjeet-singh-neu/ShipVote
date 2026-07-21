@@ -20,18 +20,23 @@ const STATUS_COLORS = {
   done: { bg: '#EAF3DE', fg: '#27500A' },
 };
 
+const ONBOARDING_KEY = 'shipvote_onboarding_v1';
+
 export default function PmView({ search = '', setStore, onCelebrate }) {
   const { user, profile } = useAuth();
   const [profiles, setProfiles] = useState([]);
   const [projects, setProjects] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [filterProject, setFilterProject] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterAssignee, setFilterAssignee] = useState('all');
   const [projectForm, setProjectForm] = useState({ name: '', description: '' });
   const [editingProjectId, setEditingProjectId] = useState(null);
+  const [editingTaskId, setEditingTaskId] = useState(null);
+  const [taskEditForm, setTaskEditForm] = useState({ title: '', description: '' });
   const [taskForm, setTaskForm] = useState({
     title: '',
     description: '',
@@ -39,10 +44,12 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
     status: 'todo',
     assignee_id: '',
   });
+  const [showOnboarding, setShowOnboarding] = useState(() => localStorage.getItem(ONBOARDING_KEY) !== 'done');
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async ({ quiet = false } = {}) => {
     if (!supabase) return;
-    setLoading(true);
+    if (quiet) setRefreshing(true);
+    else setLoading(true);
     setError('');
     try {
       const [profilesRes, projectsRes, tasksRes] = await Promise.all([
@@ -56,18 +63,36 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
       setProfiles(profilesRes.data || []);
       setProjects(projectsRes.data || []);
       setTasks(tasksRes.data || []);
-      if (!taskForm.project_id && projectsRes.data?.length) {
-        setTaskForm((prev) => ({ ...prev, project_id: projectsRes.data.find((p) => !p.archived)?.id || projectsRes.data[0].id }));
-      }
+      setTaskForm((prev) => {
+        if (prev.project_id) return prev;
+        const firstActive = projectsRes.data?.find((p) => !p.archived)?.id || projectsRes.data?.[0]?.id || '';
+        return firstActive ? { ...prev, project_id: firstActive } : prev;
+      });
     } catch (err) {
       setError(err.message || 'Failed to load projects/tasks');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, [taskForm.project_id]);
+  }, []);
 
   useEffect(() => {
     refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!supabase) return undefined;
+    const channel = supabase
+      .channel('pm-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, () => refresh({ quiet: true }))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => refresh({ quiet: true }))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => refresh({ quiet: true }))
+      .subscribe();
+    const poll = setInterval(() => refresh({ quiet: true }), 15000);
+    return () => {
+      clearInterval(poll);
+      supabase.removeChannel(channel);
+    };
   }, [refresh]);
 
   const profileMap = useMemo(() => Object.fromEntries(profiles.map((p) => [p.id, p])), [profiles]);
@@ -77,6 +102,9 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
     const projectTasks = tasks.filter((task) => task.project_id === project.id);
     return projectTasks.length > 0 && projectTasks.every((task) => task.status === 'done');
   });
+
+  const myOpenTasks = tasks.filter((t) => t.assignee_id === user?.id && t.status !== 'done');
+  const nextMove = myOpenTasks[0] || tasks.find((t) => t.status !== 'done');
 
   const filteredTasks = tasks.filter((t) => {
     if (filterProject !== 'all' && t.project_id !== filterProject) return false;
@@ -90,6 +118,11 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
     }
     return true;
   });
+
+  const dismissOnboarding = () => {
+    localStorage.setItem(ONBOARDING_KEY, 'done');
+    setShowOnboarding(false);
+  };
 
   const saveProject = async (e) => {
     e.preventDefault();
@@ -112,7 +145,7 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
       }
       setProjectForm({ name: '', description: '' });
       setEditingProjectId(null);
-      await refresh();
+      await refresh({ quiet: true });
     } catch (err) {
       setError(err.message || 'Could not save project');
     }
@@ -123,7 +156,7 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
     try {
       const { error: updateError } = await supabase.from('projects').update({ archived }).eq('id', project.id);
       if (updateError) throw updateError;
-      await refresh();
+      await refresh({ quiet: true });
     } catch (err) {
       setError(err.message || 'Could not update project');
     }
@@ -144,9 +177,25 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
       });
       if (insertError) throw insertError;
       setTaskForm((prev) => ({ ...prev, title: '', description: '', status: 'todo', assignee_id: '' }));
-      await refresh();
+      await refresh({ quiet: true });
     } catch (err) {
       setError(err.message || 'Could not create task');
+    }
+  };
+
+  const saveTaskEdit = async (taskId) => {
+    if (!taskEditForm.title.trim()) return;
+    setError('');
+    try {
+      const { error: updateError } = await supabase.from('tasks').update({
+        title: taskEditForm.title.trim(),
+        description: taskEditForm.description.trim(),
+      }).eq('id', taskId);
+      if (updateError) throw updateError;
+      setEditingTaskId(null);
+      await refresh({ quiet: true });
+    } catch (err) {
+      setError(err.message || 'Could not update task');
     }
   };
 
@@ -190,7 +239,7 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
             : 'Nice ship! Task completed 🚀',
         );
       }
-      await refresh();
+      await refresh({ quiet: true });
     } catch (err) {
       setError(err.message || 'Could not update task');
     }
@@ -201,7 +250,7 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
     try {
       const { error: deleteError } = await supabase.from('tasks').delete().eq('id', taskId);
       if (deleteError) throw deleteError;
-      await refresh();
+      await refresh({ quiet: true });
     } catch (err) {
       setError(err.message || 'Could not delete task');
     }
@@ -209,12 +258,60 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
 
   return (
     <div style={{ padding: 16, flex: 1, overflow: 'auto', paddingBottom: 80 }}>
-      <header style={{ marginBottom: 18 }}>
-        <h2 style={{ margin: '0 0 6px', fontSize: 20 }}>Projects & tasks</h2>
-        <p style={{ margin: 0, color: 'var(--color-text-secondary)', fontSize: 13 }}>
-          Shared cohort workspace for {profile?.display_name || 'you'}. Create projects, assign work, and move tasks through To do → In progress → Done.
-        </p>
+      <header style={{ marginBottom: 18, display: 'flex', gap: 12, alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <div>
+          <h2 style={{ margin: '0 0 6px', fontSize: 20 }}>Projects & tasks</h2>
+          <p style={{ margin: 0, color: 'var(--color-text-secondary)', fontSize: 13 }}>
+            Shared cohort workspace for {profile?.display_name || 'you'}. Create projects, assign work, and move tasks through To do → In progress → Done.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => refresh()}
+          disabled={loading || refreshing}
+          style={{ padding: '8px 12px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', cursor: loading || refreshing ? 'wait' : 'pointer', fontSize: 12, fontWeight: 600 }}
+        >
+          <i className="ti ti-refresh" style={{ marginRight: 4 }} />
+          {refreshing ? 'Syncing…' : 'Refresh'}
+        </button>
       </header>
+
+      {showOnboarding && (
+        <div style={{ marginBottom: 14, padding: 14, borderRadius: 'var(--border-radius-lg)', border: '1px solid #AFA9EC', background: '#EEEDFE' }}>
+          <div style={{ fontWeight: 800, fontSize: 14, color: '#3C3489', marginBottom: 6 }}>Quick start</div>
+          <ol style={{ margin: '0 0 10px', paddingLeft: 18, fontSize: 13, color: '#3C3489', lineHeight: 1.5 }}>
+            <li>Create a project</li>
+            <li>Add a task with a title and description</li>
+            <li>Assign a classmate from the dropdown</li>
+            <li>Filter the task list by project, status, or assignee</li>
+          </ol>
+          <button type="button" onClick={dismissOnboarding} style={{ padding: '6px 12px', border: 'none', borderRadius: 'var(--border-radius-md)', background: '#7F77DD', color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}>
+            Got it
+          </button>
+        </div>
+      )}
+
+      {nextMove && (
+        <div style={{ marginBottom: 14, padding: '12px 14px', borderRadius: 'var(--border-radius-lg)', border: '1px solid var(--color-border-secondary)', background: 'var(--color-background-secondary)', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--color-text-secondary)', textTransform: 'uppercase', letterSpacing: 0.4 }}>Your next move</div>
+            <div style={{ fontWeight: 700, marginTop: 2 }}>{nextMove.title}</div>
+            <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 2 }}>
+              {statusLabel(nextMove.status)} · {projects.find((p) => p.id === nextMove.project_id)?.name || 'Project'}
+            </div>
+          </div>
+          {nextMove.status !== 'in_progress' && (
+            <button type="button" onClick={() => updateTask(nextMove.id, { status: 'in_progress' })} style={{ padding: '7px 12px', borderRadius: 'var(--border-radius-md)', border: 'none', background: '#EF9F27', color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}>
+              Start
+            </button>
+          )}
+          {nextMove.status !== 'done' && (
+            <button type="button" onClick={() => updateTask(nextMove.id, { status: 'done' })} style={{ padding: '7px 12px', borderRadius: 'var(--border-radius-md)', border: 'none', background: '#1D9E75', color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}>
+              Mark done
+            </button>
+          )}
+        </div>
+      )}
 
       {error && (
         <div style={{ marginBottom: 14, padding: 12, borderRadius: 'var(--border-radius-md)', background: '#FAECE7', color: '#712B13', border: '1px solid #F0997B', fontSize: 13 }}>
@@ -333,24 +430,40 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
         </div>
 
         {filteredTasks.length === 0 ? (
-          <p style={{ color: 'var(--color-text-secondary)' }}>No tasks match these filters.</p>
+          <p style={{ color: 'var(--color-text-secondary)' }}>
+            {tasks.length === 0 ? 'No tasks yet — create one above.' : 'No tasks match these filters.'}
+          </p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {filteredTasks.map((task) => {
               const project = projects.find((p) => p.id === task.project_id);
               const assignee = task.assignee_id ? profileMap[task.assignee_id] : null;
               const colors = STATUS_COLORS[task.status] || STATUS_COLORS.todo;
+              const editing = editingTaskId === task.id;
               return (
                 <div key={task.id} style={{ padding: 12, border: '1px solid var(--color-border-secondary)', borderRadius: 'var(--border-radius-md)' }}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' }}>
                     <div style={{ flex: 1, minWidth: 180 }}>
-                      <div style={{ fontWeight: 700 }}>{task.title}</div>
-                      <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>{task.description || 'No description'}</div>
-                      <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-                        <Tag bg={colors.bg} color={colors.fg}>{statusLabel(task.status)}</Tag>
-                        <Tag>{project?.name || 'Unknown project'}</Tag>
-                        <Tag>{assignee ? `Assigned: ${assignee.display_name}` : 'Unassigned'}</Tag>
-                      </div>
+                      {editing ? (
+                        <div style={{ display: 'grid', gap: 8 }}>
+                          <input value={taskEditForm.title} onChange={(e) => setTaskEditForm({ ...taskEditForm, title: e.target.value })} style={inputStyle} />
+                          <textarea value={taskEditForm.description} onChange={(e) => setTaskEditForm({ ...taskEditForm, description: e.target.value })} rows={2} style={{ ...inputStyle, resize: 'vertical' }} />
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button type="button" onClick={() => saveTaskEdit(task.id)} style={{ padding: '6px 10px', border: 'none', borderRadius: 'var(--border-radius-md)', background: '#7F77DD', color: '#fff', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}>Save</button>
+                            <button type="button" onClick={() => setEditingTaskId(null)} style={{ padding: '6px 10px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'transparent', cursor: 'pointer', fontSize: 12 }}>Cancel</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div style={{ fontWeight: 700 }}>{task.title}</div>
+                          <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>{task.description || 'No description'}</div>
+                          <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                            <Tag bg={colors.bg} color={colors.fg}>{statusLabel(task.status)}</Tag>
+                            <Tag>{project?.name || 'Unknown project'}</Tag>
+                            <Tag>{assignee ? `Assigned: ${assignee.display_name}` : 'Unassigned'}</Tag>
+                          </div>
+                        </>
+                      )}
                     </div>
                     <div style={{ display: 'grid', gap: 6, minWidth: 150 }}>
                       <select value={task.status} onChange={(e) => updateTask(task.id, { status: e.target.value })} style={inputStyle}>
@@ -360,6 +473,18 @@ export default function PmView({ search = '', setStore, onCelebrate }) {
                         <option value="">Unassigned</option>
                         {profiles.map((p) => <option key={p.id} value={p.id}>{p.display_name}</option>)}
                       </select>
+                      {!editing && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingTaskId(task.id);
+                            setTaskEditForm({ title: task.title, description: task.description || '' });
+                          }}
+                          style={{ padding: '6px 10px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'transparent', cursor: 'pointer', fontSize: 12 }}
+                        >
+                          Edit
+                        </button>
+                      )}
                       <button type="button" onClick={() => deleteTask(task.id)} style={{ padding: '6px 10px', borderRadius: 'var(--border-radius-md)', border: '1px solid var(--color-border-secondary)', background: 'transparent', cursor: 'pointer', fontSize: 12 }}>
                         Delete
                       </button>

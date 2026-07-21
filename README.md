@@ -66,9 +66,21 @@ Motivation analytics, voting UI (voting phase only), leaderboard, presentation m
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY` (publishable or legacy anon key)
 4. In Supabase SQL Editor, run `supabase/schema.sql`
-5. Auth → Providers → Email → disable **Confirm email**
+5. Auth → Providers → Email → disable **Confirm email** (required for frictionless signup)
 6. `npm run dev` → http://localhost:5173
 7. Sign up → **Projects** → create a project + tasks
+
+### Existing Supabase project patch
+
+If you already ran an older schema, also run `supabase/patch_production.sql` (profile self-insert + realtime).
+
+### Smoke test (before sharing)
+
+1. Sign up a new account (should land signed-in immediately)
+2. Create a project → add a task → assign yourself → move To do → In progress → Done
+3. Open a second browser/incognito, sign up as another user, confirm you can see the project and filter by assignee
+4. On mobile width, confirm Sign out appears in the header
+5. Refresh the page — project/task data should still be there
 
 ```bash
 npm run build    # production build → dist/
@@ -94,10 +106,12 @@ Set the same `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the Vercel proj
 ## Known limitations
 
 - Motivation surfaces (commitments, kudos, brain-break streaks, ship logs) are still browser-local; the PM baseline is shared via Supabase
-- Board demo crew avatars are separate from Supabase account identity
+- Board demo crew avatars are separate from Supabase account identity (labeled in the UI)
+- Shared cohort RLS allows any signed-in member to edit projects/tasks (delete is limited to creator/assignee)
 - No email reminders / notifications yet
 - Optional Anthropic key is browser-stored for tips/summaries only
 - No automated E2E test suite yet
+- Realtime sync needs tables added to `supabase_realtime` (included in schema + `patch_production.sql`)
 
 ---
 
